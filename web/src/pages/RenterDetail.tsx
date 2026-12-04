@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { inr, showDate, text } from '../lib/format'
-import { supabase, type Renter, type Tenancy } from '../lib/supabase'
+import { MODE_LABEL, PURPOSE_LABEL, inr, monthName, showDate, text } from '../lib/format'
+import { supabase, type ReceiptDetails, type Renter, type Tenancy } from '../lib/supabase'
 
 interface TenancyRow extends Tenancy {
   flats: { label: string; building_id: string; buildings: { name: string } }
@@ -11,6 +11,7 @@ export default function RenterDetail() {
   const { id } = useParams()
   const [renter, setRenter] = useState<Renter | null>(null)
   const [tenancies, setTenancies] = useState<TenancyRow[]>([])
+  const [payments, setPayments] = useState<ReceiptDetails[]>([])
   const [form, setForm] = useState<Record<string, string>>({})
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -20,6 +21,11 @@ export default function RenterDetail() {
       supabase.from('renters').select('*').eq('id', id!).single(),
       supabase.from('tenancies').select('*, flats(label, building_id, buildings(name))').eq('renter_id', id!).order('start_date', { ascending: false }),
     ])
+    const ids = ((t.data as TenancyRow[]) ?? []).map((x) => x.id)
+    const p = ids.length
+      ? await supabase.from('receipt_details').select('*').in('tenancy_id', ids).order('paid_on', { ascending: false })
+      : { data: [] }
+    setPayments((p.data as ReceiptDetails[]) ?? [])
     const data = r.data as Renter
     setRenter(data)
     setTenancies((t.data as TenancyRow[]) ?? [])
@@ -82,6 +88,14 @@ export default function RenterDetail() {
         <button>{saved ? 'Saved ✓' : 'Save'}</button>
       </form>
 
+      {tenancies[0] && !tenancies[0].end_date && (
+        <p>
+          <Link className="button" to={`/payments/new?tenancy=${tenancies[0].id}`}>
+            Record advance / other payment
+          </Link>
+        </p>
+      )}
+
       <h3>Stays</h3>
       <table>
         <thead>
@@ -109,6 +123,21 @@ export default function RenterDetail() {
           ))}
         </tbody>
       </table>
+
+      <h3>Payments</h3>
+      {payments.length === 0 && <p className="muted">No payments recorded yet.</p>}
+      <ul className="plain">
+        {payments.map((p) => (
+          <li key={p.id}>
+            <Link to={`/receipts/${p.id}`}>{p.receipt_no}</Link> · {showDate(p.paid_on)} ·{' '}
+            {p.purpose === 'bill' ? monthName(p.billing_month) : PURPOSE_LABEL[p.purpose]} · {MODE_LABEL[p.mode]} ·{' '}
+            <strong>
+              {p.purpose === 'advance_refund' ? '−' : ''}
+              {inr(p.amount)}
+            </strong>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

@@ -87,3 +87,21 @@ h3 { margin-top: 24px; }
   .topbar { gap: 10px; }
   .topbar .brand { display: none; }
 }
+.wrap { flex-wrap: wrap; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; }
+.tab { background: var(--surface); color: var(--text); border: 1px solid var(--border); white-space: nowrap; padding: 6px 12px; border-radius: 99px; }
+.tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: grid; gap: 2px; }
+.bill-card { display: grid; gap: 8px; }
+.bill-card p { margin: 0; }
+.bill-form { display: grid; gap: 10px; }
+.status-paid { background: #e5f4e4; color: #1e6b2a; }
+.status-partly_paid, .status-due { background: #f9eeda; color: #7a4d00; }
+.status-overdue { background: #fbebeb; color: #a11d1d; }
+.receipt h2 { margin: 0; }
+.receipt .big { font-size: 2rem; font-weight: 700; margin: 12px 0 0; }
+.receipt dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 16px 0 0; }
+.receipt dt { color: var(--muted); }
+.receipt dd { margin: 0; }
+.actions.stack { display: grid; gap: 8px; margin-top: 16px; }

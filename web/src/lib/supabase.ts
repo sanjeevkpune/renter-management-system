@@ -91,3 +91,71 @@ export interface ElectricityRate {
   rate_per_unit: number
   effective_from: string
 }
+
+export type PaymentMode = 'cash' | 'upi' | 'bank_transfer' | 'cheque' | 'online_gateway'
+export type PaymentPurpose = 'bill' | 'advance' | 'advance_refund' | 'other'
+
+/** One row of the monthly bills sheet (month_sheet function). */
+export interface SheetRow {
+  tenancy_id: string
+  building_id: string
+  building_name: string
+  flat_id: string
+  flat_label: string
+  renter_id: string
+  renter_name: string
+  renter_whatsapp: string | null
+  monthly_rent: number
+  due_day: number
+  previous_reading: number
+  rate_per_unit: number | null
+  bill_id: string | null
+  current_reading: number | null
+  units: number | null
+  rent_amount: number | null
+  electricity_amount: number | null
+  other_amount: number | null
+  total_amount: number | null
+  paid_amount: number | null
+  balance: number | null
+  status: 'paid' | 'partly_paid' | 'due' | 'overdue' | null
+  due_date: string | null
+}
+
+export interface ReceiptDetails {
+  id: string
+  receipt_no: string
+  amount: number
+  mode: PaymentMode
+  purpose: PaymentPurpose
+  paid_on: string
+  reference: string | null
+  notes: string | null
+  tenancy_id: string
+  bill_id: string | null
+  renter_name: string
+  renter_whatsapp: string | null
+  flat_label: string
+  building_name: string
+  building_address: string | null
+  building_id: string
+  billing_month: string | null
+  rent_amount: number | null
+  previous_reading: number | null
+  current_reading: number | null
+  units: number | null
+  rate_per_unit: number | null
+  electricity_amount: number | null
+  other_amount: number | null
+  other_note: string | null
+  bill_total: number | null
+  bill_paid: number | null
+  recorded_by_name: string | null
+}
+
+export type Settings = Record<string, string | null>
+
+export async function loadSettings(): Promise<Settings> {
+  const { data } = await supabase.from('app_settings').select('key, value')
+  return Object.fromEntries((data ?? []).map((r: { key: string; value: string | null }) => [r.key, r.value]))
+}
