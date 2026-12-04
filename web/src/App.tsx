@@ -7,7 +7,9 @@ import Admins from './pages/Admins'
 import Bills from './pages/Bills'
 import BuildingDetail from './pages/BuildingDetail'
 import Buildings from './pages/Buildings'
+import Expenses from './pages/Expenses'
 import Login from './pages/Login'
+import Reports from './pages/Reports'
 import Receipt from './pages/Receipt'
 import RecordPayment from './pages/RecordPayment'
 import Settings from './pages/Settings'
@@ -65,8 +67,9 @@ function Shell() {
           <NavLink to="/bills">Bills</NavLink>
           <NavLink to="/buildings">Buildings</NavLink>
           <NavLink to="/renters">Renters</NavLink>
-          <NavLink to="/admins">Admins</NavLink>
-          <NavLink to="/settings">Settings</NavLink>
+          <NavLink to="/expenses">Expenses</NavLink>
+          <NavLink to="/reports">Reports</NavLink>
+          <NavLink to="/settings">More</NavLink>
         </nav>
       </header>
       <main>
@@ -76,6 +79,8 @@ function Shell() {
           <Route path="/payments/new" element={<RecordPayment />} />
           <Route path="/receipts/:id" element={<Receipt />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/expenses" element={<Expenses />} />
+          <Route path="/reports" element={<Reports />} />
           <Route path="/buildings" element={<Buildings />} />
           <Route path="/buildings/:id" element={<BuildingDetail />} />
           <Route path="/flats/:flatId/move-in" element={<MoveIn />} />

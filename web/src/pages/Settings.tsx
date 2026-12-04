@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { loadSettings, supabase, type Settings as S } from '../lib/supabase'
 
@@ -30,7 +31,13 @@ export default function Settings() {
 
   return (
     <div className="narrow-page">
-      <h2>Settings</h2>
+      <h2>More</h2>
+      <p>
+        <Link className="button secondary" to="/admins">
+          Admins (family members who can use the app)
+        </Link>
+      </p>
+      <h3>Receipt and bill details</h3>
       <form onSubmit={save}>
         {FIELDS.map(([key, label]) => (
           <label key={key}>

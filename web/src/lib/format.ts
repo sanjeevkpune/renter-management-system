@@ -1,5 +1,5 @@
 export const inr = (n: number | null | undefined) =>
-  n == null ? '' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  n == null ? '' : '₹' + (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })
 
 export const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD in local time
 
@@ -63,4 +63,30 @@ export function rupeesInWords(amount: number): string {
   const rupees = Math.floor(amount)
   const paise = Math.round((amount - rupees) * 100)
   return `${words(rupees)} Rupees${paise ? ` and ${two(paise)} Paise` : ''} Only`
+}
+
+export const EXPENSE_LABEL = {
+  maintenance: 'Maintenance',
+  municipal_tax: 'Municipal tax',
+  electricity_board: 'Electricity board bill',
+  water: 'Water',
+  repairs: 'Repairs',
+  other: 'Other',
+} as const
+export type ExpenseCategory = keyof typeof EXPENSE_LABEL
+
+/** Indian financial year label for a date, e.g. 2026-12-04 -> "2026-27". */
+export function financialYear(d: string): string {
+  const [y, m] = d.split('-').map(Number)
+  const start = m >= 4 ? y : y - 1
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`
+}
+
+/** Date range of a financial year label ("2026-27") or calendar year ("2026"). */
+export function yearRange(label: string): [string, string] {
+  if (label.includes('-')) {
+    const start = Number(label.slice(0, 4))
+    return [`${start}-04-01`, `${start + 1}-03-31`]
+  }
+  return [`${label}-01-01`, `${label}-12-31`]
 }
