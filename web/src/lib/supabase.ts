@@ -31,11 +31,63 @@ export interface Building {
   name: string
   address: string | null
   status: 'active' | 'sold' | 'inactive'
+  sold_on: string | null
+  notes: string | null
 }
+
+export type FlatStatus = 'vacant' | 'let' | 'owner_occupied' | 'inactive'
 
 export interface Flat {
   id: string
   building_id: string
   label: string
-  status: 'vacant' | 'let' | 'owner_occupied' | 'inactive'
+  floor: string | null
+  status: FlatStatus
+  meter_number: string | null
+  notes: string | null
+}
+
+/** A flat with its current renter (from the flat_overview view). */
+export interface FlatOverview extends Flat {
+  building_name: string
+  tenancy_id: string | null
+  start_date: string | null
+  monthly_rent: number | null
+  advance_amount: number | null
+  due_day: number | null
+  renter_id: string | null
+  renter_name: string | null
+  renter_phone: string | null
+  renter_whatsapp: string | null
+}
+
+export interface Renter {
+  id: string
+  full_name: string
+  phone: string | null
+  whatsapp: string | null
+  email: string | null
+  id_proof: string | null
+  notes: string | null
+}
+
+export interface Tenancy {
+  id: string
+  flat_id: string
+  renter_id: string
+  start_date: string
+  end_date: string | null
+  monthly_rent: number
+  advance_amount: number
+  start_meter_reading: number
+  end_meter_reading: number | null
+  due_day: number
+  notes: string | null
+}
+
+export interface ElectricityRate {
+  id: string
+  building_id: string
+  rate_per_unit: number
+  effective_from: string
 }
