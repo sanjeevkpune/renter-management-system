@@ -2,8 +2,17 @@ import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import { isConfigured } from './lib/supabase'
 import Admins from './pages/Admins'
-import Home from './pages/Home'
+import Bills from './pages/Bills'
+import BuildingDetail from './pages/BuildingDetail'
+import Buildings from './pages/Buildings'
 import Login from './pages/Login'
+import Receipt from './pages/Receipt'
+import RecordPayment from './pages/RecordPayment'
+import Settings from './pages/Settings'
+import MoveIn from './pages/MoveIn'
+import MoveOut from './pages/MoveOut'
+import RenterDetail from './pages/RenterDetail'
+import Renters from './pages/Renters'
 
 export default function App() {
   if (!isConfigured) {
@@ -45,20 +54,28 @@ function Shell() {
   return (
     <>
       <header className="topbar">
-        <strong>Rentals</strong>
+        <strong className="brand">Rentals</strong>
         <nav>
-          <NavLink to="/" end>
-            Home
-          </NavLink>
+          <NavLink to="/bills">Bills</NavLink>
+          <NavLink to="/buildings">Buildings</NavLink>
+          <NavLink to="/renters">Renters</NavLink>
           <NavLink to="/admins">Admins</NavLink>
+          <NavLink to="/settings">Settings</NavLink>
         </nav>
-        <button className="link" onClick={signOut}>
-          Log out
-        </button>
       </header>
       <main>
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<Navigate to="/bills" />} />
+          <Route path="/bills" element={<Bills />} />
+          <Route path="/payments/new" element={<RecordPayment />} />
+          <Route path="/receipts/:id" element={<Receipt />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/buildings" element={<Buildings />} />
+          <Route path="/buildings/:id" element={<BuildingDetail />} />
+          <Route path="/flats/:flatId/move-in" element={<MoveIn />} />
+          <Route path="/tenancies/:tenancyId/move-out" element={<MoveOut />} />
+          <Route path="/renters" element={<Renters />} />
+          <Route path="/renters/:id" element={<RenterDetail />} />
           <Route path="/admins" element={<Admins />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

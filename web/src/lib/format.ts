@@ -1,0 +1,66 @@
+export const inr = (n: number | null | undefined) =>
+  n == null ? '' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+
+export const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD in local time
+
+export const showDate = (d: string | null | undefined) =>
+  d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+
+export const FLAT_STATUS_LABEL = {
+  let: 'Let out',
+  vacant: 'Vacant',
+  owner_occupied: 'Owner occupied',
+  inactive: 'Not in use',
+} as const
+
+export const BUILDING_STATUS_LABEL = { active: 'Active', sold: 'Sold', inactive: 'Not in use' } as const
+
+/** Turns an empty form field into null and a number field into a number. */
+export const num = (v: string) => (v.trim() === '' ? null : Number(v))
+export const text = (v: string) => (v.trim() === '' ? null : v.trim())
+
+export const MODE_LABEL = {
+  cash: 'Cash',
+  upi: 'UPI',
+  bank_transfer: 'Bank transfer',
+  cheque: 'Cheque',
+  online_gateway: 'Online',
+} as const
+
+export const PURPOSE_LABEL = {
+  bill: 'Rent & electricity',
+  advance: 'Advance / deposit',
+  advance_refund: 'Advance refund (paid back)',
+  other: 'Other',
+} as const
+
+export const BILL_STATUS_LABEL = { paid: 'Paid', partly_paid: 'Part paid', due: 'Due', overdue: 'Overdue' } as const
+
+/** "2026-12-01" -> "December 2026" */
+export const monthName = (d: string | null | undefined) =>
+  d ? new Date(d.slice(0, 7) + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : ''
+
+/** Amount in Indian words, e.g. 12500 -> "Twelve Thousand Five Hundred Rupees Only". */
+export function rupeesInWords(amount: number): string {
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
+    'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen']
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety']
+  const two = (n: number) => (n < 20 ? ones[n] : `${tens[Math.floor(n / 10)]} ${ones[n % 10]}`.trim())
+  const three = (n: number) => (n >= 100 ? `${ones[Math.floor(n / 100)]} Hundred ${two(n % 100)}`.trim() : two(n))
+  const words = (n: number): string => {
+    if (n === 0) return 'Zero'
+    const parts: string[] = []
+    const crore = Math.floor(n / 1e7)
+    const lakh = Math.floor((n % 1e7) / 1e5)
+    const thousand = Math.floor((n % 1e5) / 1e3)
+    const rest = n % 1e3
+    if (crore) parts.push(`${words(crore)} Crore`)
+    if (lakh) parts.push(`${two(lakh)} Lakh`)
+    if (thousand) parts.push(`${two(thousand)} Thousand`)
+    if (rest) parts.push(three(rest))
+    return parts.join(' ')
+  }
+  const rupees = Math.floor(amount)
+  const paise = Math.round((amount - rupees) * 100)
+  return `${words(rupees)} Rupees${paise ? ` and ${two(paise)} Paise` : ''} Only`
+}

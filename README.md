@@ -25,8 +25,9 @@ Database tables and security rules live in `supabase/migrations/`.
 ### 1. Create the database (about 5 minutes)
 
 1. Sign up at <https://supabase.com> and click **New project**. Pick a name (e.g. `rentals`), a database password (save it somewhere safe) and the region **Mumbai**.
-2. When the project is ready, open **SQL Editor**, click **New query**, paste the whole content of
-   `supabase/migrations/20261204000000_initial_schema.sql`, and click **Run**.
+2. When the project is ready, open **SQL Editor**. For **each file in `supabase/migrations/`, oldest first**,
+   click **New query**, paste the whole file, and click **Run**.
+   When a later update adds a new file there, run just that new file the same way.
 3. Open **Authentication -> Sign In / Providers -> Email** and make sure Email is enabled.
 4. Open **Authentication -> Emails -> Magic Link** and replace the message body with:
    `<p>Your Rentals login code is <strong>{{ .Token }}</strong></p>` and save. (The app logs in with a 6-digit code, which also works inside the Android app.)
