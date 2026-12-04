@@ -31,7 +31,9 @@ Database tables and security rules live in `supabase/migrations/`.
 3. Open **Authentication -> Sign In / Providers -> Email** and make sure Email is enabled.
 4. Open **Authentication -> Emails -> Magic Link** and replace the message body with:
    `<p>Your Rentals login code is <strong>{{ .Token }}</strong></p>` and save. (The app logs in with a 6-digit code, which also works inside the Android app.)
-5. Open **Project Settings -> API** and note the **Project URL** and the **anon public** key.
+5. Open **Project Settings -> Data API** and make sure the Data API is **enabled** and `public` is listed under
+   **Exposed schemas**. (If it isn't, the app stays on "Loading…" or shows a database error after login.)
+6. Open **Project Settings -> API** and note the **Project URL** and the **anon public** key.
 
 ### 2. Run the website on your laptop
 
