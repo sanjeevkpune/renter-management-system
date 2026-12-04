@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { MODE_LABEL, PURPOSE_LABEL, inr, monthName, text, today } from '../lib/format'
-import { supabase, type PaymentMode, type PaymentPurpose } from '../lib/supabase'
+import { loadSettings, supabase, type PaymentMode, type PaymentPurpose } from '../lib/supabase'
+import { upiLink, upiQrDataUrl } from '../lib/upi'
 
 interface TenancyInfo {
   id: string
@@ -31,6 +32,8 @@ export default function RecordPayment() {
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [qr, setQr] = useState<string | null>(null)
+  const [upiId, setUpiId] = useState<string | null>(null)
 
   useEffect(() => {
     supabase
@@ -56,6 +59,25 @@ export default function RecordPayment() {
         })
     }
   }, [tenancyId, billId])
+
+  // QR code the renter can scan right now to pay this amount by UPI.
+  useEffect(() => {
+    const amt = Number(amount)
+    if (mode !== 'upi' || purpose === 'advance_refund' || !amt) {
+      setQr(null)
+      return
+    }
+    let live = true
+    loadSettings().then(async (s) => {
+      setUpiId(s.upi_id)
+      const link = upiLink(s, amt, purpose === 'bill' && bill ? `Rent ${monthName(bill.billing_month)}` : 'Advance')
+      const data = link ? await upiQrDataUrl(link) : null
+      if (live) setQr(data)
+    })
+    return () => {
+      live = false
+    }
+  }, [amount, mode, purpose, bill])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -136,6 +158,14 @@ export default function RecordPayment() {
           Note (optional)
           <input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
+        {qr && (
+          <div className="qr">
+            <img src={qr} alt="UPI QR code" width={200} height={200} />
+            <span className="muted small">
+              Renter can scan to pay {inr(Number(amount))} to {upiId}. Save after the money arrives.
+            </span>
+          </div>
+        )}
         <button disabled={busy}>{busy ? 'Saving…' : 'Save and make receipt'}</button>
       </form>
       <p className="muted small">

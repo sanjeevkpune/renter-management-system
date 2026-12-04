@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { sendBill, sendReminder } from '../lib/bill'
 import { BILL_STATUS_LABEL, inr, monthName, num, showDate, today } from '../lib/format'
-import { supabase, type SheetRow } from '../lib/supabase'
+import { loadSettings, supabase, type Settings, type SheetRow } from '../lib/supabase'
+
+interface BillMessage {
+  bill_id: string
+  kind: 'bill' | 'reminder'
+  sent_at: string
+}
 
 export default function Bills() {
   const [params, setParams] = useSearchParams()
@@ -10,12 +17,21 @@ export default function Bills() {
   const [rows, setRows] = useState<SheetRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [settings, setSettings] = useState<Settings>({})
+  const [messages, setMessages] = useState<BillMessage[]>([])
+  const unpaidOnly = params.get('unpaid') === '1'
 
   const load = useCallback(async () => {
     setLoading(true)
     const { data, error } = await supabase.rpc('month_sheet', { p_month: `${month}-01` })
-    setRows((data as SheetRow[]) ?? [])
+    const sheet = (data as SheetRow[]) ?? []
+    setRows(sheet)
     setError(error?.message ?? null)
+    const ids = sheet.map((r) => r.bill_id).filter(Boolean) as string[]
+    if (ids.length) {
+      const m = await supabase.from('bill_messages').select('bill_id, kind, sent_at').in('bill_id', ids).order('sent_at', { ascending: false })
+      setMessages((m.data as BillMessage[]) ?? [])
+    } else setMessages([])
     setLoading(false)
   }, [month])
 
@@ -23,11 +39,18 @@ export default function Bills() {
     load()
   }, [load])
 
+  useEffect(() => {
+    loadSettings().then(setSettings)
+  }, [])
+
   const buildings = useMemo(() => [...new Map(rows.map((r) => [r.building_id, r.building_name])).entries()], [rows])
-  const shown = rows.filter((r) => !building || r.building_id === building)
-  const billed = shown.reduce((s, r) => s + Number(r.total_amount ?? 0), 0)
-  const collected = shown.reduce((s, r) => s + Number(r.paid_amount ?? 0), 0)
-  const missing = shown.filter((r) => !r.bill_id).length
+  const inBuilding = rows.filter((r) => !building || r.building_id === building)
+  const unpaid = inBuilding.filter((r) => r.bill_id && r.status !== 'paid')
+  const overdue = unpaid.filter((r) => r.status === 'overdue')
+  const shown = unpaidOnly ? unpaid : inBuilding
+  const billed = inBuilding.reduce((s, r) => s + Number(r.total_amount ?? 0), 0)
+  const collected = inBuilding.reduce((s, r) => s + Number(r.paid_amount ?? 0), 0)
+  const missing = inBuilding.filter((r) => !r.bill_id).length
 
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params)
@@ -68,25 +91,68 @@ export default function Bills() {
           <strong>{inr(billed - collected)}</strong>
         </div>
       </div>
+      <div className="row-between wrap">
+        <label className="inline-label">
+          <input type="checkbox" checked={unpaidOnly} onChange={(e) => set('unpaid', e.target.checked ? '1' : '')} />
+          Show only unpaid ({unpaid.length}
+          {overdue.length ? `, ${overdue.length} overdue` : ''})
+        </label>
+      </div>
+      {!settings.upi_id && (
+        <p className="muted small">
+          Add your UPI ID in <Link to="/settings">Settings</Link> to put a pay-by-UPI QR code on bills and reminders.
+        </p>
+      )}
       {missing > 0 && <p className="muted">Enter this month's meter reading for {missing} flat(s) to create their bills.</p>}
       {error && <p className="error">{error}</p>}
       {!loading && shown.length === 0 && <p className="muted">No renters in this month.</p>}
       <div className="flat-list">
         {shown.map((r) => (
-          <BillCard key={r.tenancy_id} row={r} month={month} onSaved={load} />
+          <BillCard
+            key={r.tenancy_id}
+            row={r}
+            month={month}
+            settings={settings}
+            messages={messages.filter((m) => m.bill_id === r.bill_id)}
+            onSaved={load}
+          />
         ))}
       </div>
     </div>
   )
 }
 
-function BillCard({ row, month, onSaved }: { row: SheetRow; month: string; onSaved: () => void }) {
+function BillCard({
+  row,
+  month,
+  settings,
+  messages,
+  onSaved,
+}: {
+  row: SheetRow
+  month: string
+  settings: Settings
+  messages: BillMessage[]
+  onSaved: () => void
+}) {
   const [editing, setEditing] = useState(!row.bill_id)
   const [reading, setReading] = useState(row.current_reading?.toString() ?? '')
   const [rent, setRent] = useState((row.rent_amount ?? row.monthly_rent).toString())
   const [other, setOther] = useState(row.other_amount ? row.other_amount.toString() : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  async function send(fn: () => Promise<void>) {
+    setError(null)
+    try {
+      await fn()
+      onSaved()
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError((e as Error).message)
+    }
+  }
+  const lastBill = messages.find((m) => m.kind === 'bill')
+  const lastReminder = messages.find((m) => m.kind === 'reminder')
 
   const units = reading === '' ? null : Number(reading) - Number(row.previous_reading)
   const preview =
@@ -179,19 +245,43 @@ function BillCard({ row, month, onSaved }: { row: SheetRow; month: string; onSav
                 · paid {inr(row.paid_amount)} · due {showDate(row.due_date)}
               </span>
             </div>
-            <div className="actions">
-              <button className="link" onClick={() => setEditing(true)}>
-                Edit
-              </button>
-              {row.status !== 'paid' && (
-                <Link className="button" to={`/payments/new?tenancy=${row.tenancy_id}&bill=${row.bill_id}`}>
-                  Record payment
-                </Link>
-              )}
-            </div>
+            <button className="link" onClick={() => setEditing(true)}>
+              Edit
+            </button>
           </div>
+          {row.status !== 'paid' && (
+            <div className="actions wrap">
+              <Link className="button" to={`/payments/new?tenancy=${row.tenancy_id}&bill=${row.bill_id}`}>
+                Record payment
+              </Link>
+              <button className="secondary" onClick={() => send(() => sendBill(row, settings))}>
+                Send bill
+              </button>
+              <button className="secondary" onClick={() => send(() => sendReminder(row, settings))}>
+                Remind
+              </button>
+              <button className="link" onClick={() => send(() => sendReminder(row, settings, 'sms'))}>
+                SMS
+              </button>
+            </div>
+          )}
+          {(lastBill || lastReminder) && (
+            <p className="muted small">
+              {lastBill && <>Bill sent {when(lastBill.sent_at)}. </>}
+              {lastReminder && (
+                <>
+                  Reminded {when(lastReminder.sent_at)}
+                  {messages.filter((m) => m.kind === 'reminder').length > 1 && ` (${messages.filter((m) => m.kind === 'reminder').length} times)`}.
+                </>
+              )}
+            </p>
+          )}
+          {error && <p className="error small">{error}</p>}
         </>
       )}
     </div>
   )
 }
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
