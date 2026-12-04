@@ -42,12 +42,28 @@ export default function App() {
 }
 
 function Shell() {
-  const { session, profile, loading, signOut } = useAuth()
+  const { session, profile, loading, error, retry, signOut } = useAuth()
   const ready = Boolean(session && profile?.active)
   useEffect(() => {
     if (ready) scheduleMonthlyCheck()
   }, [ready])
   if (loading) return <div className="center-page muted">Loading…</div>
+  if (error) {
+    return (
+      <div className="center-page">
+        <div className="card narrow">
+          <h1>Something went wrong</h1>
+          <p className="error">{error}</p>
+          <div className="actions">
+            <button onClick={retry}>Try again</button>
+            <button className="secondary" onClick={signOut}>
+              Log out
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
   if (!session) return <Login />
   if (!profile || !profile.active) {
     return (
