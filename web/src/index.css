@@ -105,3 +105,5 @@ h3 { margin-top: 24px; }
 .receipt dt { color: var(--muted); }
 .receipt dd { margin: 0; }
 .actions.stack { display: grid; gap: 8px; margin-top: 16px; }
+div.actions.wrap { flex-wrap: wrap; }
+.qr { display: grid; justify-items: center; gap: 6px; text-align: center; } .qr img { background: #fff; padding: 8px; border-radius: 8px; }

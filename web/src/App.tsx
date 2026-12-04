@@ -1,5 +1,7 @@
 import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
+import { useEffect } from 'react'
+import { scheduleMonthlyCheck } from './lib/notify'
 import { isConfigured } from './lib/supabase'
 import Admins from './pages/Admins'
 import Bills from './pages/Bills'
@@ -39,6 +41,10 @@ export default function App() {
 
 function Shell() {
   const { session, profile, loading, signOut } = useAuth()
+  const ready = Boolean(session && profile?.active)
+  useEffect(() => {
+    if (ready) scheduleMonthlyCheck()
+  }, [ready])
   if (loading) return <div className="center-page muted">Loading…</div>
   if (!session) return <Login />
   if (!profile || !profile.active) {
