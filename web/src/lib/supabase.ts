@@ -21,6 +21,8 @@ export interface Profile {
 export interface Invite {
   email: string
   role: Role
+  full_name: string | null
+  phone: string | null
   invited_at: string
 }
 

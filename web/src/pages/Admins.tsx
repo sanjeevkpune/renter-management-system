@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../lib/auth'
+import { inviteMessage, openExternal, smsLink, whatsAppLink } from '../lib/share'
 import { supabase, type Invite, type Profile, type Role } from '../lib/supabase'
 
 const ROLE_LABEL: Record<Role, string> = { master_admin: 'Master admin', admin: 'Admin' }
@@ -9,6 +10,8 @@ export default function Admins() {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
   const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -33,8 +36,17 @@ export default function Admins() {
 
   async function invite(e: FormEvent) {
     e.preventDefault()
-    await run(supabase.from('admin_invites').insert({ email: email.trim().toLowerCase(), role: 'admin' }))
-    setEmail('')
+    const row = { email: email.trim().toLowerCase(), role: 'admin' as Role, full_name: name.trim() || null, phone: phone.trim() || null }
+    const { error } = await supabase.from('admin_invites').insert(row)
+    setError(error?.message ?? null)
+    await load()
+    if (!error) {
+      setEmail('')
+      setName('')
+      setPhone('')
+      // Open WhatsApp straight away with the invite ready to send.
+      if (row.phone) openExternal(whatsAppLink(row.phone, inviteMessage(row.full_name, row.email)))
+    }
   }
 
   const joined = new Set(profiles.map((p) => p.email))
@@ -94,18 +106,41 @@ export default function Admins() {
       {isMaster ? (
         <>
           <h3>Invite a family member</h3>
-          <form className="inline" onSubmit={invite}>
-            <input type="email" required placeholder="their email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <button>Invite as admin</button>
+          <form onSubmit={invite}>
+            <label>
+              Name
+              <input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label>
+              Mobile number (for WhatsApp / SMS)
+              <input type="tel" inputMode="tel" placeholder="98xxxxxxxx" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </label>
+            <label>
+              Email (they log in with this)
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+            <button>Invite and send on WhatsApp</button>
           </form>
-          <p className="muted">They can then log in with this email. Admins can manage everything except other admins.</p>
+          <p className="muted">
+            WhatsApp opens with the invite ready; just tap Send. Admins can manage everything except other admins.
+          </p>
           {pending.length > 0 && (
             <>
               <h3>Invited, not logged in yet</h3>
               <ul className="plain">
                 {pending.map((i) => (
                   <li key={i.email}>
-                    {i.email}{' '}
+                    {i.full_name ? `${i.full_name} (${i.email})` : i.email}{' '}
+                    {i.phone && (
+                      <>
+                        <button className="link" onClick={() => openExternal(whatsAppLink(i.phone!, inviteMessage(i.full_name, i.email)))}>
+                          WhatsApp
+                        </button>{' '}
+                        <button className="link" onClick={() => openExternal(smsLink(i.phone!, inviteMessage(i.full_name, i.email)))}>
+                          SMS
+                        </button>{' '}
+                      </>
+                    )}
                     <button className="link" onClick={() => run(supabase.from('admin_invites').delete().eq('email', i.email))}>
                       cancel
                     </button>

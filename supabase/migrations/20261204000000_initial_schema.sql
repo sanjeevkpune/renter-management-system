@@ -13,6 +13,8 @@ create type public.app_role as enum ('master_admin', 'admin');
 create table public.admin_invites (
   email      text primary key check (email = lower(email)),
   role       public.app_role not null default 'admin',
+  full_name  text,
+  phone      text,                          -- for sending the invite by WhatsApp / SMS
   invited_at timestamptz not null default now()
 );
 
@@ -54,7 +56,10 @@ begin
     end if;
   end if;
   insert into profiles (id, email, full_name, role)
-  values (new.id, lower(new.email), coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)), v_role);
+  values (new.id, lower(new.email),
+          coalesce((select full_name from admin_invites where email = lower(new.email)),
+                   new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
+          v_role);
   return new;
 end;
 $$;
@@ -73,7 +78,8 @@ begin
   select lower(email) into v_email from auth.users where id = auth.uid();
   select role into v_role from admin_invites where email = v_email;
   if v_role is not null and not exists (select 1 from profiles where id = auth.uid()) then
-    insert into profiles (id, email, role) values (auth.uid(), v_email, v_role);
+    insert into profiles (id, email, full_name, role)
+    values (auth.uid(), v_email, (select full_name from admin_invites where email = v_email), v_role);
   end if;
 end;
 $$;

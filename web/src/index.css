@@ -60,3 +60,4 @@ table { width: 100%; border-collapse: collapse; background: var(--surface); bord
 th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 td.actions { display: flex; gap: 8px; }
 ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+a.link { color: var(--primary); padding: 4px; }
