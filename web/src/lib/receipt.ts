@@ -3,6 +3,8 @@ import { jsPDF } from 'jspdf'
 import { MODE_LABEL, PURPOSE_LABEL, monthName, rupeesInWords, showDate } from './format'
 import { openExternal, whatsAppLink } from './share'
 import type { ReceiptDetails, Settings } from './supabase'
+import { drawMeterHistory } from './pdfParts'
+import { meterHistory, type MeterRow } from './photos'
 
 // The PDF fonts have no ₹ sign, so receipts print "Rs.".
 const rs = (n: number | null | undefined) =>
@@ -16,7 +18,7 @@ export function receiptFileName(r: ReceiptDetails) {
   return `${r.receipt_no.replace(/\//g, '-')}.pdf`
 }
 
-export function buildReceiptPdf(r: ReceiptDetails, s: Settings): jsPDF {
+export function buildReceiptPdf(r: ReceiptDetails, s: Settings, history: MeterRow[] = []): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a5' })
   const W = doc.internal.pageSize.getWidth()
   const M = 12
@@ -77,6 +79,8 @@ export function buildReceiptPdf(r: ReceiptDetails, s: Settings): jsPDF {
   doc.text(rupeesInWords(Number(r.amount)), M + 4, y + 7)
   y += 20
 
+  if (history.length > 1) y = drawMeterHistory(doc, y - 6, history, M) + 4
+
   if (r.notes) {
     doc.setFont('helvetica', 'normal').setFontSize(8)
     doc.text(doc.splitTextToSize(`Note: ${r.notes}`, W - 2 * M), M, y)
@@ -94,8 +98,13 @@ export function receiptMessage(r: ReceiptDetails) {
   return `Hello ${r.renter_name}, ${rs(r.amount)} ${verb} for ${what} (flat ${r.flat_label}, ${r.building_name}) on ${showDate(r.paid_on)}. Receipt no. ${r.receipt_no}. Thank you.`
 }
 
-export function downloadReceipt(r: ReceiptDetails, s: Settings) {
-  buildReceiptPdf(r, s).save(receiptFileName(r))
+/** Meter history for a bill receipt (empty for other payments). */
+async function historyFor(r: ReceiptDetails): Promise<MeterRow[]> {
+  return r.purpose === 'bill' && r.billing_month ? meterHistory(r.tenancy_id, r.billing_month) : []
+}
+
+export async function downloadReceipt(r: ReceiptDetails, s: Settings) {
+  buildReceiptPdf(r, s, await historyFor(r)).save(receiptFileName(r))
 }
 
 /**
@@ -104,7 +113,7 @@ export function downloadReceipt(r: ReceiptDetails, s: Settings) {
  * same; otherwise it downloads the PDF and opens WhatsApp with a text message.
  */
 export async function shareReceipt(r: ReceiptDetails, s: Settings) {
-  const doc = buildReceiptPdf(r, s)
+  const doc = buildReceiptPdf(r, s, await historyFor(r))
   const name = receiptFileName(r)
   const text = receiptMessage(r)
 

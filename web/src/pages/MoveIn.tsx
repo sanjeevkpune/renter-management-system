@@ -1,5 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { previousPage } from '../lib/backnav'
+import { useNavigate, useParams } from 'react-router-dom'
+import Icon from '../components/Icon'
+import { PageHeader, Skeleton } from '../components/ui'
 import { num, text, today } from '../lib/format'
 import { supabase, type FlatOverview, type Renter } from '../lib/supabase'
 
@@ -50,19 +53,19 @@ export default function MoveIn() {
     })
     setBusy(false)
     if (error) setError(error.message)
-    else navigate(`/buildings/${flat!.building_id}`)
+    else if (previousPage()?.startsWith(`/buildings/${flat!.building_id}`)) navigate(-1)
+    else navigate(`/buildings/${flat!.building_id}`, { replace: true })
   }
 
-  if (!flat) return <p className="muted">{error ?? 'Loading…'}</p>
+  if (!flat) return error ? <p className="error">{error}</p> : <Skeleton rows={3} />
 
   return (
     <div className="narrow-page">
-      <p>
-        <Link to={`/buildings/${flat.building_id}`}>← {flat.building_name}</Link>
-      </p>
-      <h2>
-        Move in: {flat.building_name}, flat {flat.label}
-      </h2>
+      <PageHeader
+        back={{ to: `/buildings/${flat.building_id}`, label: flat.building_name }}
+        title={`Move in to flat ${flat.label}`}
+        subtitle={`${flat.building_name} · add the renter and agreement`}
+      />
       {error && <p className="error">{error}</p>}
       <form onSubmit={submit}>
         <fieldset>
@@ -99,6 +102,7 @@ export default function MoveIn() {
         </fieldset>
         <fieldset>
           <legend>Agreement</legend>
+          <div className="form-grid two">
           <label>
             Move-in date
             <input required type="date" value={start} onChange={(e) => setStart(e.target.value)} />
@@ -119,13 +123,16 @@ export default function MoveIn() {
             Rent due by day of month
             <input required type="number" min="1" max="28" value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
           </label>
+          </div>
           <label>
             Notes
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>
         </fieldset>
-        <p className="muted">Recording the advance payment itself (with a receipt) comes with the payments step.</p>
-        <button disabled={busy}>{busy ? 'Saving…' : 'Move in'}</button>
+        <p className="muted small">After moving in, record the advance from the renter's page to get a receipt.</p>
+        <button className="block" disabled={busy}>
+          <Icon name="doorIn" size={18} /> {busy ? 'Saving…' : 'Move in'}
+        </button>
       </form>
     </div>
   )

@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import Icon, { type IconName } from '../components/Icon'
+import { EmptyState, PageHeader, Section, StatCard } from '../components/ui'
+import { toast } from '../components/Toaster'
 import { EXPENSE_LABEL, financialYear, inr, num, showDate, text, today, yearRange, type ExpenseCategory } from '../lib/format'
 import { supabase, type Building } from '../lib/supabase'
 
@@ -53,57 +56,94 @@ export default function Expenses() {
     if (!window.confirm('Delete this expense?')) return
     const { error } = await supabase.from('expenses').delete().eq('id', id)
     setError(error?.message ?? null)
+    if (!error) toast('Expense deleted')
     load()
   }
 
+  const byCat = Object.keys(EXPENSE_LABEL)
+    .map((c) => [c, shown.filter((e) => e.category === c).reduce((sum, e) => sum + Number(e.amount), 0)] as const)
+    .filter(([, v]) => v > 0)
+    .sort((x, y) => y[1] - x[1])
+  const thisMonth = shown.filter((e) => e.spent_on.startsWith(today().slice(0, 7))).reduce((sum, e) => sum + Number(e.amount), 0)
+
   return (
     <div>
-      <div className="row-between wrap">
-        <h2>Expenses</h2>
-        <select value={fy} onChange={(e) => setFy(e.target.value)}>
+      <PageHeader title="Expenses" subtitle="Maintenance, taxes, repairs and bills you paid">
+        <select className="compact" value={fy} onChange={(e) => setFy(e.target.value)}>
           {years.map((y) => (
             <option key={y} value={y}>
               FY {y}
             </option>
           ))}
         </select>
+      </PageHeader>
+      <div className="stats">
+        <StatCard icon="wallet" tone="red" label={`FY ${fy}`} value={inr(Math.round(total))} />
+        <StatCard icon="calendar" tone="amber" label="This month" value={inr(Math.round(thisMonth))} />
+        <StatCard icon="chart" tone="violet" label="Biggest" value={byCat[0] ? EXPENSE_LABEL[byCat[0][0] as ExpenseCategory] : '–'} />
       </div>
-      <AddExpense buildings={buildings.filter((b) => b.status === 'active')} onAdded={load} />
+      <section className="section">
+        <AddExpense buildings={buildings.filter((b) => b.status === 'active')} onAdded={load} />
+      </section>
       {error && <p className="error">{error}</p>}
-      <div className="row-between wrap">
-        <h3>
-          FY {fy}: {inr(total)}
-        </h3>
-        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="">All buildings</option>
-          {buildings.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      {shown.length === 0 && <p className="muted">No expenses recorded for this year.</p>}
-      <div className="flat-list">
-        {shown.map((e) => (
-          <div className="card flat-card" key={e.id}>
-            <div>
-              <strong>{inr(e.amount)}</strong> · {EXPENSE_LABEL[e.category]}
-              {e.period_label && ` (${e.period_label})`}
-              <div className="muted small">
-                {showDate(e.spent_on)} · {e.buildings?.name ?? 'General'}
-                {e.vendor && ` · ${e.vendor}`}
-                {e.description && ` · ${e.description}`}
+      <Section
+        title={`${shown.length} expense(s)`}
+        action={
+          <select className="compact" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="">All buildings</option>
+            {buildings.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        }
+      >
+        {shown.length === 0 ? (
+          <EmptyState icon="wallet" title="No expenses recorded">
+            Nothing for this year yet.
+          </EmptyState>
+        ) : (
+          <div className="card list-card">
+            {shown.map((e) => (
+              <div className="list-row expense-row" key={e.id}>
+                <span className={`cat-icon cat-${e.category}`}>
+                  <Icon name={CAT_ICON[e.category]} size={20} />
+                </span>
+                <div className="grow">
+                  <div className="title">
+                    {EXPENSE_LABEL[e.category]}
+                    {e.period_label && <span className="muted"> ({e.period_label})</span>}
+                  </div>
+                  <div className="sub">
+                    {showDate(e.spent_on)} · {e.buildings?.name ?? 'General'}
+                    {e.vendor && ` · ${e.vendor}`}
+                    {e.description && ` · ${e.description}`}
+                  </div>
+                </div>
+                <div className="end">
+                  <strong className="num">{inr(e.amount)}</strong>
+                </div>
+                <button className="link icon-btn" title="Delete" aria-label="Delete expense" onClick={() => remove(e.id)}>
+                  <Icon name="trash" size={18} />
+                </button>
               </div>
-            </div>
-            <button className="link" onClick={() => remove(e.id)}>
-              Delete
-            </button>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
+      </Section>
     </div>
   )
+}
+
+const CAT_ICON: Record<ExpenseCategory, IconName> = {
+  maintenance: 'settings',
+  municipal_tax: 'building',
+  electricity_board: 'zap',
+  water: 'sparkle',
+  repairs: 'edit',
+  loan_interest: 'rupee',
+  other: 'wallet',
 }
 
 function AddExpense({ buildings, onAdded }: { buildings: Building[]; onAdded: () => void }) {
@@ -132,6 +172,7 @@ function AddExpense({ buildings, onAdded }: { buildings: Building[]; onAdded: ()
     setBusy(false)
     setError(error?.message ?? null)
     if (!error) {
+      toast(`Expense of ${inr(Number(amount))} saved`)
       setAmount('')
       setVendor('')
       setDescription('')
@@ -140,11 +181,16 @@ function AddExpense({ buildings, onAdded }: { buildings: Building[]; onAdded: ()
   }
 
   return (
-    <details className="card" open>
+    <details className="card">
       <summary>
-        <strong>Add an expense</strong>
+        <span className="row">
+          <span className="stat-icon tone-brand" style={{ margin: 0 }}>
+            <Icon name="plus" size={18} />
+          </span>
+          Add an expense
+        </span>
       </summary>
-      <form onSubmit={submit} className="expense-form">
+      <form onSubmit={submit} className="form-grid two">
         <label>
           Building
           <select value={building} onChange={(e) => setBuilding(e.target.value)}>
@@ -188,8 +234,12 @@ function AddExpense({ buildings, onAdded }: { buildings: Building[]; onAdded: ()
           What for
           <input value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        {error && <p className="error">{error}</p>}
-        <button disabled={busy}>{busy ? 'Saving…' : 'Save expense'}</button>
+        {error && <p className="error span-2">{error}</p>}
+        <div className="span-2">
+          <button disabled={busy}>
+            <Icon name="check" size={16} /> {busy ? 'Saving…' : 'Save expense'}
+          </button>
+        </div>
       </form>
     </details>
   )

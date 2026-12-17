@@ -8,6 +8,8 @@ interface AuthState {
   loading: boolean
   error: string | null
   isMaster: boolean
+  /** Master admin, or an admin given full rights: can manage other admins. */
+  isFull: boolean
   retry: () => void
   signOut: () => Promise<void>
 }
@@ -90,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     error,
     retry: () => setAttempt((n) => n + 1),
     isMaster: profile?.role === 'master_admin' && profile.active,
+    isFull: Boolean(profile?.active && (profile.role === 'master_admin' || profile.full_access)),
     signOut: async () => {
       await supabase.auth.signOut()
     },

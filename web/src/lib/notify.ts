@@ -1,12 +1,17 @@
 import { Capacitor } from '@capacitor/core'
 
 /**
- * In the Android app, show a phone notification on the 6th of every month at
- * 10 AM ("check who hasn't paid"). Free: it is scheduled on the phone itself.
+ * In the Android app, show a phone notification on the reminder day (the 5th
+ * unless changed in Settings) at 8:15 PM, just after the automatic reminder
+ * emails, to WhatsApp the renters who have no email. Free: it is scheduled on
+ * the phone itself.
  */
 export async function scheduleMonthlyCheck() {
   if (!Capacitor.isNativePlatform()) return
   try {
+    const { loadSettings } = await import('./supabase')
+    const s = await loadSettings()
+    const day = Number(s.auto_reminder_day || 5)
     const { LocalNotifications } = await import('@capacitor/local-notifications')
     const perm = await LocalNotifications.requestPermissions()
     if (perm.display !== 'granted') return
@@ -16,8 +21,8 @@ export async function scheduleMonthlyCheck() {
         {
           id: 6,
           title: 'Rent check',
-          body: 'Rent was due on the 5th. Open Rentals to see who has not paid and send reminders.',
-          schedule: { on: { day: 6, hour: 10, minute: 0 }, allowWhileIdle: true },
+          body: 'Some renters may not have paid yet. Open Rentals to see who and send WhatsApp reminders to those without email.',
+          schedule: { on: { day, hour: 20, minute: 15 }, allowWhileIdle: true },
           extra: { route: '/bills?unpaid=1' },
         },
       ],

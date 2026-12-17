@@ -1,5 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
+import Icon from '../components/Icon'
+import { Avatar, PageHeader, Skeleton } from '../components/ui'
+import { toast } from '../components/Toaster'
 import { inr, num, showDate, text, today } from '../lib/format'
 import { supabase, type FlatStatus, type Tenancy } from '../lib/supabase'
 
@@ -43,24 +46,28 @@ export default function MoveOut() {
     })
     setBusy(false)
     if (error) setError(error.message)
-    else navigate(`/buildings/${t!.flats.building_id}`)
+    else {
+      toast(`${t!.renters.full_name} moved out`)
+      navigate(`/renters/${t!.renter_id}`, { replace: true })
+    }
   }
 
-  if (!t) return <p className="muted">{error ?? 'Loading…'}</p>
+  if (!t) return error ? <p className="error">{error}</p> : <Skeleton rows={3} />
 
   return (
     <div className="narrow-page">
-      <p>
-        <Link to={`/buildings/${t.flats.building_id}`}>← {t.flats.buildings.name}</Link>
-      </p>
-      <h2>
-        Move out: {t.renters.full_name} from flat {t.flats.label}
-      </h2>
-      <p className="muted">
-        Living here since {showDate(t.start_date)} · rent {inr(t.monthly_rent)} · advance {inr(t.advance_amount)}
-      </p>
+      <PageHeader back={{ to: `/buildings/${t.flats.building_id}`, label: t.flats.buildings.name }} title="Move out" />
+      <div className="card row" style={{ marginBottom: 14 }}>
+        <Avatar name={t.renters.full_name} size={48} />
+        <div className="grow">
+          <strong>{t.renters.full_name}</strong>
+          <div className="muted small">
+            Flat {t.flats.label} · since {showDate(t.start_date)} · rent {inr(t.monthly_rent)} · advance {inr(t.advance_amount)}
+          </div>
+        </div>
+      </div>
       {error && <p className="error">{error}</p>}
-      <form onSubmit={submit}>
+      <form onSubmit={submit} className="card form-grid">
         <label>
           Move-out date
           <input required type="date" value={end} onChange={(e) => setEnd(e.target.value)} min={t.start_date} />
@@ -81,9 +88,12 @@ export default function MoveOut() {
           Notes (advance refund, damages, etc.)
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
-        <p className="muted">The final bill and advance refund will be handled in the payments step.</p>
-        <button className="danger" disabled={busy}>
-          {busy ? 'Saving…' : 'Confirm move out'}
+        <p className="muted small">
+          After moving out, the renter is listed under Renters › Moved out with their documents, payments and a settlement
+          summary (dues against the advance), where you can record the advance refund.
+        </p>
+        <button className="danger block" disabled={busy}>
+          <Icon name="doorOut" size={18} /> {busy ? 'Saving…' : 'Confirm move out'}
         </button>
       </form>
     </div>

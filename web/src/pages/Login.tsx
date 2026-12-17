@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import Icon from '../components/Icon'
 import { supabase } from '../lib/supabase'
 
 // Login with a 6-digit code sent by email. Works the same on the laptop and
@@ -34,31 +35,63 @@ export default function Login() {
   }
 
   return (
-    <div className="center-page">
-      <div className="card narrow">
-        <h1>Renter Management</h1>
-        {step === 'email' ? (
-          <form onSubmit={sendCode}>
-            <label>
-              Email
-              <input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-            </label>
-            <button disabled={busy}>{busy ? 'Sending…' : 'Send login code'}</button>
-          </form>
-        ) : (
-          <form onSubmit={verify}>
-            <p className="muted">We emailed a code to {email}.</p>
-            <label>
-              Login code
-              <input inputMode="numeric" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
-            </label>
-            <button disabled={busy}>{busy ? 'Checking…' : 'Log in'}</button>
-            <button type="button" className="link" onClick={() => setStep('email')}>
-              Use a different email
-            </button>
-          </form>
-        )}
-        {error && <p className="error">{error}</p>}
+    <div className="login-page">
+      <div className="login-art">
+        <span className="brand-mark">
+          <Icon name="building" size={26} />
+        </span>
+        <h1>Your rentals, beautifully in order.</h1>
+        <p>Bills, rent, electricity, receipts and reports for every flat, in one place.</p>
+        <div className="feature-chips">
+          <span className="glass">UPI QR bills</span>
+          <span className="glass">WhatsApp reminders</span>
+          <span className="glass">PDF receipts</span>
+        </div>
+      </div>
+      <div className="login-form-wrap">
+        <div className="card login-card">
+          {step === 'email' ? (
+            <form onSubmit={sendCode}>
+              <div>
+                <h2>Welcome back</h2>
+                <p className="muted small" style={{ marginTop: 4 }}>
+                  We'll email you a 6-digit login code.
+                </p>
+              </div>
+              <label>
+                Email
+                <input type="email" required autoFocus placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </label>
+              <button className="block" disabled={busy}>
+                <Icon name="mail" size={18} /> {busy ? 'Sending…' : 'Send login code'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={verify}>
+              <div>
+                <h2>Check your email</h2>
+                <p className="muted small" style={{ marginTop: 4 }}>
+                  We emailed a code to <strong>{email}</strong>.
+                </p>
+              </div>
+              <label>
+                Login code
+                <input className="otp" inputMode="numeric" autoComplete="one-time-code" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
+              </label>
+              <button className="block" disabled={busy}>
+                <Icon name="key" size={18} /> {busy ? 'Checking…' : 'Log in'}
+              </button>
+              <button type="button" className="link" onClick={() => setStep('email')}>
+                Use a different email
+              </button>
+            </form>
+          )}
+          {error && (
+            <p className="error" style={{ marginTop: 14 }}>
+              {error}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   )

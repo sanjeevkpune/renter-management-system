@@ -39,3 +39,32 @@ export function openExternal(url: string) {
   if (Capacitor.isNativePlatform() || url.startsWith('sms:')) window.location.href = url
   else window.open(url, '_blank', 'noopener')
 }
+
+/**
+ * Share a PDF: the Android share sheet in the app, the browser's share sheet
+ * where it can share files, else download it and open WhatsApp with the text.
+ * Returns how it went out, for the message log.
+ */
+export async function sharePdf(
+  doc: { output(type: 'blob'): Blob; output(type: 'datauristring'): string; save(name: string): unknown },
+  name: string,
+  text: string,
+  phone: string | null,
+): Promise<'share' | 'whatsapp'> {
+  if (Capacitor.isNativePlatform()) {
+    const { Filesystem, Directory } = await import('@capacitor/filesystem')
+    const { Share } = await import('@capacitor/share')
+    const file = await Filesystem.writeFile({ path: name, data: doc.output('datauristring').split(',')[1]!, directory: Directory.Cache })
+    await Share.share({ title: name, text, files: [file.uri], dialogTitle: 'Send' })
+    return 'share'
+  }
+  const pdf = new File([doc.output('blob')], name, { type: 'application/pdf' })
+  if (navigator.canShare?.({ files: [pdf] })) {
+    await navigator.share({ files: [pdf], text, title: name })
+    return 'share'
+  }
+  doc.save(name)
+  if (!phone) throw new Error('PDF downloaded. No WhatsApp number is saved for this renter, so send it yourself.')
+  openExternal(whatsAppLink(phone, text + '\n(PDF attached separately.)'))
+  return 'whatsapp'
+}
