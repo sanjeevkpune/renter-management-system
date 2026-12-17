@@ -40,7 +40,9 @@ else
   git clone --depth 1 --branch "$BRANCH" "$REPO" $SRC
 fi
 cd $SRC/web
-printf 'VITE_SUPABASE_URL=%s\nVITE_SUPABASE_ANON_KEY=%s\n' "$SB_URL" "$SB_KEY" > .env.production.local
+# The site's own address goes into admin invite messages as the place to open the app.
+printf 'VITE_SUPABASE_URL=%s\nVITE_SUPABASE_ANON_KEY=%s\nVITE_APP_DOWNLOAD_URL=%s\n' \
+  "$SB_URL" "$SB_KEY" "https://$DOMAIN" > .env.production.local
 npm ci --no-audit --no-fund
 npm run build
 mkdir -p /var/www/rentals
