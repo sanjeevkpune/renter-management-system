@@ -41,6 +41,8 @@ export default function BuildingDetail() {
   const current = rates.find((r) => r.effective_from <= today())
 
   const letCount = flats.filter((f) => f.tenancy_id).length
+  // Same rule as Home: flats kept by the owner or not in use are not counted as lettable.
+  const lettable = flats.filter((f) => f.tenancy_id || f.status === 'vacant' || f.status === 'let').length
   const rentRoll = flats.reduce((sum, f) => sum + Number(f.monthly_rent ?? 0), 0)
 
   return (
@@ -80,7 +82,7 @@ export default function BuildingDetail() {
       )}
 
       <div className="stats">
-        <StatCard icon="building" tone="brand" label="Flats let" value={`${letCount}/${flats.length}`} />
+        <StatCard icon="building" tone="brand" label="Flats let" value={`${letCount}/${lettable}`} />
         <StatCard icon="rupee" tone="green" label="Monthly rent" value={inr(rentRoll)} />
         <StatCard icon="zap" tone="amber" label="Per unit" value={current ? inr(current.rate_per_unit) : '–'} />
       </div>
@@ -166,7 +168,11 @@ function FlatRow({ flat, onChange }: { flat: FlatOverview; onChange: (patch: Par
                 <span className="ellipsis">{flat.renter_name}</span>
               </Link>
               <div className="muted small" style={{ marginTop: 4 }}>
-                since {showDate(flat.start_date)}
+                {flat.start_date && flat.start_date > today() ? (
+                  <span className="badge amber">Moves in {showDate(flat.start_date)}</span>
+                ) : (
+                  <>since {showDate(flat.start_date)}</>
+                )}
               </div>
             </>
           ) : (

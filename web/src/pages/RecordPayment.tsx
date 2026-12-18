@@ -18,7 +18,10 @@ interface BillInfo {
   id: string
   billing_month: string
   total_amount: number
+  paid_amount: number
   balance: number
+  /** Overpaid money carried from earlier bills (after the 18 Dec 2026 migration). */
+  credit_applied?: number
 }
 
 export default function RecordPayment() {
@@ -55,12 +58,12 @@ export default function RecordPayment() {
     if (billId) {
       supabase
         .from('bill_balances')
-        .select('id, billing_month, total_amount, balance')
+        .select('*')
         .eq('id', billId)
         .single()
         .then(({ data }) => {
           setBill(data as BillInfo)
-          if (data) setAmount(String((data as BillInfo).balance))
+          if (data) setAmount(String(Math.max(Number((data as BillInfo).balance), 0)))
         })
     }
   }, [tenancyId, billId, params])
@@ -83,8 +86,13 @@ export default function RecordPayment() {
     }
   }, [amount, mode, purpose, bill])
 
+  // Paying more than the bill: say so before saving (the extra is carried to the next bill).
+  const extra = purpose === 'bill' && bill ? Number(amount || 0) - Math.max(Number(bill.balance), 0) : 0
+
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (extra >= 0.5 && !window.confirm(`This is ${inr(extra)} more than the ${inr(Math.max(Number(bill!.balance), 0))} still due on this bill. Save it anyway? The extra will count towards the next bill.`))
+      return
     setBusy(true)
     setError(null)
     let proofPath: string | null = null
@@ -136,8 +144,11 @@ export default function RecordPayment() {
         {bill && purpose === 'bill' && (
           <div style={{ textAlign: 'right' }}>
             <div className="muted small">{monthName(bill.billing_month)}</div>
-            <strong className="num">{inr(bill.balance)}</strong>
+            <strong className="num">{inr(Math.max(Number(bill.balance), 0))}</strong>
             <div className="muted small">of {inr(bill.total_amount)}</div>
+            {Number(bill.credit_applied ?? 0) >= 0.5 && (
+              <div className="muted small">{inr(bill.credit_applied)} paid extra earlier</div>
+            )}
           </div>
         )}
       </div>
@@ -165,6 +176,15 @@ export default function RecordPayment() {
             style={{ fontSize: '1.4rem', fontWeight: 750 }}
           />
         </label>
+        {extra >= 0.5 && (
+          <p className="hint amber">
+            <Icon name="alert" size={18} />
+            <span>
+              {inr(extra)} more than is due on this bill. If that is right, the extra counts towards the next bill (or is given back at
+              move-out). If it is a typo, fix the amount.
+            </span>
+          </p>
+        )}
         <label>
           {tr('Paid by')}
           <div className="tabs" style={{ width: '100%' }}>

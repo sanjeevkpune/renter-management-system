@@ -3,8 +3,38 @@ export const inr = (n: number | null | undefined) => {
   const v = Number(n) || 0
   // Whole rupees stay "₹8,000"; amounts with paise always show two digits ("₹63,485.50").
   const paise = Math.round(Math.abs(v) * 100) % 100 !== 0
-  return '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: paise ? 2 : 0, maximumFractionDigits: 2 })
+  // Negative amounts read "−₹15,000", not "₹-15,000".
+  return (v < 0 ? '−₹' : '₹') + Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: paise ? 2 : 0, maximumFractionDigits: 2 })
 }
+
+/** "1 flat", "2 flats" */
+export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
+
+/**
+ * Checks an Indian mobile number typed in any common way ("98765 43210",
+ * "+91 98765-43210", "098765..."). Returns the 10 digits, or null if it is
+ * not a valid mobile number. Empty input returns ''.
+ */
+export function cleanMobile(v: string): string | null {
+  const d = v.replace(/\D/g, '')
+  if (!d) return ''
+  const ten = d.length === 12 && d.startsWith('91') ? d.slice(2) : d.length === 11 && d.startsWith('0') ? d.slice(1) : d
+  return /^\d{10}$/.test(ten) ? ten : null
+}
+export const MOBILE_ERROR = 'Enter a 10-digit mobile number (for example 98765 43210).'
+
+/** Whole days from one YYYY-MM-DD date to another, counting both ends. */
+export const daysInclusive = (from: string, to: string) =>
+  Math.round((new Date(to + 'T00:00:00').getTime() - new Date(from + 'T00:00:00').getTime()) / 864e5) + 1
+
+/** Days in the month of a YYYY-MM-DD (or YYYY-MM) date. */
+export const daysInMonth = (d: string) => {
+  const [y, m] = d.split('-').map(Number)
+  return new Date(y, m, 0).getDate()
+}
+
+/** Last day of the month of a YYYY-MM date, as YYYY-MM-DD. */
+export const monthEnd = (ym: string) => `${ym}-${String(daysInMonth(ym)).padStart(2, '0')}`
 
 /** Short form for big headline numbers: ₹1.17L, ₹63.5K, ₹2.3Cr. */
 export const inrShort = (n: number | null | undefined) => {

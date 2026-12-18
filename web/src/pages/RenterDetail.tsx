@@ -4,7 +4,7 @@ import Icon from '../components/Icon'
 import { Avatar, EmptyState, PageHeader, Section, Skeleton } from '../components/ui'
 import { toast } from '../components/Toaster'
 import { DocumentsSection, MessagesSection, SettlementCard } from '../components/RenterSections'
-import { MODE_LABEL, PURPOSE_LABEL, inr, monthName, showDate, text } from '../lib/format'
+import { MOBILE_ERROR, MODE_LABEL, PURPOSE_LABEL, cleanMobile, inr, monthName, showDate, text, today } from '../lib/format'
 import { supabase, type ReceiptDetails, type Renter, type RenterDocument, type RenterMessage, type Settlement, type Tenancy } from '../lib/supabase'
 
 interface TenancyRow extends Tenancy {
@@ -66,7 +66,15 @@ export default function RenterDetail() {
 
   async function save(e: FormEvent) {
     e.preventDefault()
-    const patch = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, k === 'full_name' ? v.trim() : text(v)]))
+    for (const k of ['phone', 'whatsapp']) {
+      if (cleanMobile(form[k] ?? '') == null) {
+        setError(`${k === 'phone' ? 'Mobile' : 'WhatsApp'} number: ${MOBILE_ERROR}`)
+        return
+      }
+    }
+    const patch = Object.fromEntries(
+      Object.entries(form).map(([k, v]) => [k, k === 'full_name' ? v.trim() : k === 'phone' || k === 'whatsapp' ? cleanMobile(v) || null : text(v)]),
+    )
     const { error } = await supabase.from('renters').update(patch).eq('id', id!)
     setError(error?.message ?? null)
     setSaved(!error)
@@ -91,6 +99,7 @@ export default function RenterDetail() {
   )
 
   const now = tenancies[0] && !tenancies[0].end_date ? tenancies[0] : null
+  const credit = Number(settlements.find((s) => s.tenancy_id === now?.id)?.bills_credit ?? 0)
   const totalPaid = payments.reduce((sum, p) => sum + (p.purpose === 'advance_refund' ? -1 : 1) * Number(p.amount), 0)
 
   return (
@@ -103,7 +112,7 @@ export default function RenterDetail() {
             <h1 className="ellipsis">{renter.full_name}</h1>
             <div className="eyebrow">
               {now
-                ? `${now.flats.buildings.name} · Flat ${now.flats.label} · since ${showDate(now.start_date)}`
+                ? `${now.flats.buildings.name} · Flat ${now.flats.label} · ${now.start_date > today() ? 'moves in on' : 'since'} ${showDate(now.start_date)}`
                 : tenancies[0]?.end_date
                   ? `Moved out of ${tenancies[0].flats.buildings.name} · Flat ${tenancies[0].flats.label} on ${showDate(tenancies[0].end_date)}`
                   : 'Not living in a flat now'}
@@ -127,6 +136,12 @@ export default function RenterDetail() {
             <span className="label small" style={{ opacity: 0.8 }}>Paid to date</span>
             <strong className="num">{inr(totalPaid)}</strong>
           </div>
+          {credit >= 0.5 && (
+            <div>
+              <span className="label small" style={{ opacity: 0.8 }}>Paid extra (goes to next bill)</span>
+              <strong className="num">{inr(credit)}</strong>
+            </div>
+          )}
         </div>
         {now && (
           <div style={{ marginTop: 16 }}>

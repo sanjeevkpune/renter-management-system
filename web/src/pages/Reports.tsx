@@ -46,10 +46,20 @@ export default function Reports() {
       })
   }, [year])
 
-  const buildings = useMemo(
-    () => [...new Map(entries.filter((e) => e.building_id).map((e) => [e.building_id!, e.building_name])).entries()],
-    [entries],
-  )
+  // Every active building, plus any other building that has money in this year.
+  const [allBuildings, setAllBuildings] = useState<{ id: string; name: string; status: string }[]>([])
+  useEffect(() => {
+    supabase
+      .from('buildings')
+      .select('id, name, status')
+      .order('name')
+      .then(({ data }) => setAllBuildings((data as { id: string; name: string; status: string }[]) ?? []))
+  }, [])
+  const buildings = useMemo(() => {
+    const m = new Map(allBuildings.filter((b) => b.status === 'active').map((b) => [b.id, b.name]))
+    for (const e of entries) if (e.building_id && !m.has(e.building_id)) m.set(e.building_id, e.building_name)
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  }, [allBuildings, entries])
   const shown = entries.filter((e) => !building || e.building_id === building)
   const income = shown.filter((e) => !isExpense(e.category))
   const expenses = shown.filter((e) => isExpense(e.category))

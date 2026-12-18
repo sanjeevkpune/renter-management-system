@@ -4,7 +4,7 @@ import Icon from '../components/Icon'
 import { Avatar, EmptyState, MonthSwitcher, PageHeader, Progress, Skeleton, StatCard } from '../components/ui'
 import { toast } from '../components/Toaster'
 import { sendBill, sendReminder } from '../lib/bill'
-import { BILL_STATUS_LABEL, inr, num, ordinal, showDate, today } from '../lib/format'
+import { BILL_STATUS_LABEL, daysInMonth, daysInclusive, inr, monthEnd, num, ordinal, showDate, today } from '../lib/format'
 import { loadSettings, supabase, type Settings, type SheetRow } from '../lib/supabase'
 import { openPhoto, removePhoto, uploadPhoto } from '../lib/photos'
 import { t, uiMonth } from '../lib/prefs'
@@ -29,6 +29,7 @@ export default function Bills() {
   const [messages, setMessages] = useState<BillMessage[]>([])
   const [emails, setEmails] = useState<Record<string, string | null>>({})
   const [photos, setPhotos] = useState<Record<string, string | null>>({})
+  const [starts, setStarts] = useState<Record<string, string>>({})
   const unpaidOnly = params.get('unpaid') === '1'
   const readingsOnly = params.get('readings') === '1'
 
@@ -36,6 +37,11 @@ export default function Bills() {
     setLoading(true)
     const { data, error } = await supabase.rpc('month_sheet', { p_month: `${month}-01` })
     const sheet = (data as SheetRow[]) ?? []
+    // Move-in dates first, so a first-month bill can suggest part-month rent.
+    if (sheet.length) {
+      const st = await supabase.from('tenancies').select('id, start_date').in('id', sheet.map((r) => r.tenancy_id))
+      setStarts(Object.fromEntries(((st.data ?? []) as { id: string; start_date: string }[]).map((x) => [x.id, x.start_date])))
+    }
     setRows(sheet)
     setError(error?.message ?? null)
     const ids = sheet.map((r) => r.bill_id).filter(Boolean) as string[]
@@ -76,6 +82,7 @@ export default function Bills() {
   const billed = inBuilding.reduce((s, r) => s + Number(r.total_amount ?? 0), 0)
   const collected = inBuilding.reduce((s, r) => s + Number(r.paid_amount ?? 0), 0)
   const missing = inBuilding.filter((r) => !r.bill_id).length
+  const pending = inBuilding.reduce((s, r) => s + Math.max(Number(r.balance ?? 0), 0), 0)
 
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params)
@@ -92,7 +99,7 @@ export default function Bills() {
       <div className="stats">
         <StatCard icon="receipt" tone="brand" label={t('Billed')} value={inr(Math.round(billed))} />
         <StatCard icon="check" tone="green" label={t('Collected')} value={inr(Math.round(collected))} />
-        <StatCard icon="clock" tone="amber" label={t('Pending')} value={inr(Math.round(billed - collected))} />
+        <StatCard icon="clock" tone="amber" label={t('Pending')} value={inr(Math.round(pending))} />
       </div>
       <div style={{ marginTop: 12 }}>
         <Progress value={billed ? (collected / billed) * 100 : 0} tone="green" />
@@ -165,6 +172,7 @@ export default function Bills() {
               settings={settings}
               messages={messages.filter((m) => m.bill_id === r.bill_id)}
               photo={r.bill_id ? (photos[r.bill_id] ?? null) : null}
+              startDate={starts[r.tenancy_id] ?? null}
               onSaved={load}
             />
           ))}
@@ -180,6 +188,7 @@ function BillCard({
   settings,
   messages,
   photo,
+  startDate,
   onSaved,
 }: {
   row: SheetRow
@@ -187,12 +196,18 @@ function BillCard({
   settings: Settings
   messages: BillMessage[]
   photo: string | null
+  startDate: string | null
   onSaved: () => void
 }) {
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [editing, setEditing] = useState(!row.bill_id)
   const [reading, setReading] = useState(row.current_reading?.toString() ?? '')
-  const [rent, setRent] = useState((row.rent_amount ?? row.monthly_rent).toString())
+  // First month: rent only for the days from the move-in date.
+  const partFrom = !row.bill_id && startDate && startDate > `${month}-01` && startDate.startsWith(month) ? startDate : null
+  const partRent = partFrom
+    ? Math.round((Number(row.monthly_rent) * daysInclusive(partFrom, monthEnd(month))) / daysInMonth(month))
+    : null
+  const [rent, setRent] = useState((row.rent_amount ?? partRent ?? row.monthly_rent).toString())
   const [other, setOther] = useState(row.other_amount ? row.other_amount.toString() : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -210,10 +225,31 @@ function BillCard({
   const lastReminder = messages.find((m) => m.kind === 'reminder')
 
   const units = reading === '' ? null : Number(reading) - Number(row.previous_reading)
+  const lowReading = units != null && units < 0
   const preview =
-    Number(rent || 0) + (units != null && row.rate_per_unit != null ? units * Number(row.rate_per_unit) : 0) + Number(other || 0)
+    Number(rent || 0) + (units != null && units > 0 && row.rate_per_unit != null ? units * Number(row.rate_per_unit) : 0) + Number(other || 0)
+
+  async function removeBill() {
+    if (!row.bill_id) return
+    if (Number(row.paid_amount ?? 0) > 0) {
+      setError('This bill has payments. Delete those payments first (open the receipt from the renter’s page).')
+      return
+    }
+    if (!window.confirm(`Delete the ${uiMonth(month)} bill of ${inr(row.total_amount)} for ${row.renter_name}? This cannot be undone.`)) return
+    setBusy(true)
+    const { error } = await supabase.from('bills').delete().eq('id', row.bill_id)
+    setBusy(false)
+    if (error) return setError(error.message)
+    await removePhoto(photo)
+    toast(`Bill deleted for ${row.renter_name}`)
+    onSaved()
+  }
 
   async function save() {
+    if (lowReading) {
+      setError(`The reading can't be less than last month's (${row.previous_reading}). If the meter was replaced, ask your developer to reset it.`)
+      return
+    }
     setBusy(true)
     const { data: billId, error } = await supabase.rpc('save_bill', {
       p_tenancy_id: row.tenancy_id,
@@ -245,6 +281,8 @@ function BillCard({
   }
 
   const reminders = messages.filter((m) => m.kind === 'reminder').length
+  // Overpaid money from earlier bills, already taken off this bill's balance.
+  const credit = row.bill_id ? Number(row.total_amount ?? 0) - Number(row.paid_amount ?? 0) - Number(row.balance ?? 0) : 0
 
   return (
     <div className={`card bill-card ${row.status ?? 'none'}`}>
@@ -275,6 +313,14 @@ function BillCard({
             <label>
               {t('Rent (₹)')}
               <input type="number" inputMode="numeric" min="0" value={rent} onChange={(e) => setRent(e.target.value)} />
+              {partFrom && (
+                <small className="muted">
+                  {t('Part month: from {d}, {n} of {m} days.', { d: showDate(partFrom), n: daysInclusive(partFrom, monthEnd(month)), m: daysInMonth(month) })}{' '}
+                  <button type="button" className="link xs" onClick={() => setRent(String(row.monthly_rent))}>
+                    {t('Charge full month')}
+                  </button>
+                </small>
+              )}
             </label>
             <label>
               {t('Other charges (₹)')}
@@ -300,17 +346,27 @@ function BillCard({
                 'Total'
               )}
             </span>
-            <strong className="num">{inr(preview)}</strong>
+            <strong className="num">{lowReading ? '—' : inr(preview)}</strong>
           </div>
+          {lowReading && (
+            <p className="error small">
+              {t('Reading is lower than last month ({n}). Check the number.', { n: row.previous_reading })}
+            </p>
+          )}
           {error && <p className="error small">{error}</p>}
           <div className="actions">
-            <button disabled={busy} onClick={save}>
+            <button disabled={busy || lowReading} onClick={save}>
               <Icon name="check" size={18} />
               {t(busy ? 'Saving…' : row.bill_id ? 'Update bill' : 'Create bill')}
             </button>
             {row.bill_id && (
               <button className="secondary" onClick={() => setEditing(false)}>
                 {t('Cancel')}
+              </button>
+            )}
+            {row.bill_id && (
+              <button className="link sm danger-text" disabled={busy} onClick={removeBill}>
+                <Icon name="trash" size={16} /> {t('Delete bill')}
               </button>
             )}
           </div>
@@ -322,6 +378,7 @@ function BillCard({
               <div className="total num">{inr(row.total_amount)}</div>
               <div className="meta">
                 {t('Paid {a} · due {d}', { a: inr(row.paid_amount), d: showDate(row.due_date) })}
+                {credit >= 0.5 && ` · ${t('{a} paid extra last time', { a: inr(credit) })}`}
               </div>
             </div>
             <button className="link sm" onClick={() => setEditing(true)}>
@@ -406,7 +463,11 @@ function ReminderRun({
   const [step, setStep] = useState<number | null>(null)
   const day = Number(settings.auto_reminder_day || 5)
   const emailOn = (settings.auto_reminder_enabled ?? 'false') === 'true'
-  const reminded = (r: SheetRow) => messages.some((m) => m.bill_id === r.bill_id && m.kind === 'reminder')
+  // Reminded in the last 7 days: skip for now. Older reminders don't count, so a
+  // renter who still hasn't paid comes up again a week later.
+  const weekAgo = Date.now() - 7 * 864e5
+  const reminded = (r: SheetRow) =>
+    messages.some((m) => m.bill_id === r.bill_id && m.kind === 'reminder' && new Date(m.sent_at).getTime() >= weekAgo)
   const list = unpaid.filter((r) => r.renter_whatsapp && !(emailOn && emails[r.renter_id]?.trim()))
   const noPhone = unpaid.filter((r) => !r.renter_whatsapp).length
   const left = list.filter((r) => !reminded(r)).length
@@ -436,7 +497,7 @@ function ReminderRun({
         <Icon name="bell" size={18} />
         <span className="grow">
           {unpaid.length} renter(s) have not paid in full. Automatic WhatsApp reminders go out on the {ordinal(day)} at 8 PM
-          {left < list.length ? ` (${list.length - left} already reminded this month)` : ''}. You can still send one by hand with Remind.
+          {left < list.length ? ` (${list.length - left} reminded in the last 7 days)` : ''}. You can still send one by hand with Remind.
         </span>
       </div>
     )
@@ -448,7 +509,7 @@ function ReminderRun({
         <Icon name="bell" size={18} />
         <span className="grow">
           {unpaid.length} renter(s) have not paid in full
-          {left < list.length ? `, ${list.length - left} already reminded` : ''}. Rent is due by the {ordinal(day)}: send each one a WhatsApp
+          {left < list.length ? `, ${list.length - left} reminded in the last 7 days` : ''}. Rent is due by the {ordinal(day)}: send each one a WhatsApp
           reminder with the amount and a UPI pay link.
           {noPhone ? ` ${noPhone} have no WhatsApp number saved.` : ''}
         </span>
@@ -467,7 +528,7 @@ function ReminderRun({
         </strong>
         <div className="muted small">
           {current.building_name} · Flat {current.flat_label} · {inr(current.balance ?? current.total_amount)} pending
-          {reminded(current) ? ' · already reminded this month' : ''}
+          {reminded(current) ? ' · reminded in the last 7 days' : ''}
         </div>
       </div>
       <div className="actions">

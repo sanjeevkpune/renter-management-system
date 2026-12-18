@@ -3,7 +3,7 @@ import { t } from '../lib/prefs'
 import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { Avatar, EmptyState, PageHeader, Skeleton } from '../components/ui'
-import { inr, showDate } from '../lib/format'
+import { inr, showDate, today } from '../lib/format'
 import { supabase, type FlatOverview, type Renter, type Settlement } from '../lib/supabase'
 
 export default function Renters() {
@@ -31,6 +31,13 @@ export default function Renters() {
   const lastStay = (id: string) => ended.find((e) => e.renter_id === id)
   const match = (r: Renter) => !q || `${r.full_name} ${r.phone ?? ''}`.toLowerCase().includes(q.toLowerCase())
   const living = renters.filter((r) => flatOf(r.id))
+  // Booked flats whose move-in date is still ahead: listed, but not counted as living there.
+  const upcoming = (id: string) => {
+    const d = flatOf(id)?.start_date
+    return d && d > today() ? d : null
+  }
+  const livingNow = living.filter((r) => !upcoming(r.id)).length
+  const comingSoon = living.length - livingNow
   const movedOut = renters
     .filter((r) => !flatOf(r.id) && lastStay(r.id))
     .sort((a, b) => (lastStay(b.id)!.end_date ?? '').localeCompare(lastStay(a.id)!.end_date ?? ''))
@@ -39,7 +46,12 @@ export default function Renters() {
 
   return (
     <div>
-      <PageHeader title={t('Renters')} subtitle={t('{n} living in your flats now', { n: current.length })} />
+      <PageHeader
+        title={t('Renters')}
+        subtitle={
+          t('{n} living in your flats now', { n: livingNow }) + (comingSoon ? ` · ${t('{n} moving in soon', { n: comingSoon })}` : '')
+        }
+      />
       <div className="filter-bar" style={{ marginTop: 0 }}>
         <div className="search">
           <Icon name="search" size={18} />
@@ -47,7 +59,7 @@ export default function Renters() {
         </div>
         <div className="tabs">
           <button className={tab === 'now' ? 'tab active' : 'tab'} onClick={() => setTab('now')}>
-            {t('Living now')} ({living.length})
+            {t('Living now')} ({livingNow}){comingSoon ? ` + ${comingSoon} ${t('moving in')}` : ''}
           </button>
           <button className={tab === 'past' ? 'tab active' : 'tab'} onClick={() => setTab('past')}>
             {t('Moved out')} ({movedOut.length}){toSettle ? ` · ${t('{n} to settle', { n: toSettle })}` : ''}
@@ -83,7 +95,13 @@ export default function Renters() {
                       <span className="badge brand plain">
                         {f.building_name} · {f.label}
                       </span>
-                      <span className="sub num">{inr(f.monthly_rent)}/mo</span>
+                      {upcoming(r.id) ? (
+                        <span className="badge amber">
+                          {t('Moves in')} {showDate(upcoming(r.id))}
+                        </span>
+                      ) : (
+                        <span className="sub num">{inr(f.monthly_rent)}/mo</span>
+                      )}
                     </>
                   ) : (
                     <MovedOutBadge s={lastStay(r.id)} />
