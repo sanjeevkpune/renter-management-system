@@ -219,6 +219,8 @@ export interface Settlement {
   last_payment_on: string | null
   /** Kept from the advance for damage, cleaning etc. */
   deductions: number
+  /** Paid more than billed: money to give back (added 18 Dec 2026; missing before that migration). */
+  bills_credit?: number
 }
 
 export type Settings = Record<string, string | null>

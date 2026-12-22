@@ -46,19 +46,28 @@ function Dashboard() {
       .then(({ data }) => setTrend((data as { entry_date: string; amount: number }[]) ?? []))
   }, [from6])
   const series = months6.map((m) => trend.filter((t) => t.entry_date.startsWith(m)).reduce((s, t) => s + Number(t.amount), 0))
+  // Compare this month so far with the same days of last month (1st to today's
+  // date), so mid-month does not look like a big drop.
+  const dayNow = Number(today().slice(8, 10))
   const last = series[series.length - 1] ?? 0
-  const prev = series[series.length - 2] ?? 0
+  const prev = trend
+    .filter((t) => t.entry_date.startsWith(months6[4]!) && Number(t.entry_date.slice(8, 10)) <= dayNow)
+    .reduce((s, t) => s + Number(t.amount), 0)
   const change = prev ? ((last - prev) / prev) * 100 : 0
 
   const sheet = rows ?? []
   const billed = sheet.reduce((s, r) => s + Number(r.total_amount ?? 0), 0)
   const collected = sheet.reduce((s, r) => s + Number(r.paid_amount ?? 0), 0)
+  // What is still owed this month (an overpayment carried from last month lowers it).
+  const pending = sheet.reduce((s, r) => s + Math.max(Number(r.balance ?? 0), 0), 0)
   const pct = billed ? (collected / billed) * 100 : 0
   const unpaid = sheet.filter((r) => r.bill_id && r.status !== 'paid').sort((a, b) => (a.status === 'overdue' ? -1 : b.status === 'overdue' ? 1 : 0))
   const overdue = unpaid.filter((r) => r.status === 'overdue')
   const missing = sheet.filter((r) => !r.bill_id)
   const lettable = flats.filter((f) => f.status === 'let' || f.status === 'vacant')
   const let_ = flats.filter((f) => f.status === 'let').length
+  // A renter whose move-in date is still ahead is not living there yet.
+  const movingIn = flats.filter((f) => f.status === 'let' && f.start_date && f.start_date > today()).length
   const vacant = flats.filter((f) => f.status === 'vacant')
   const occupancy = lettable.length ? (let_ / lettable.length) * 100 : 0
   const firstName = (profile?.full_name || '').split(' ')[0]
@@ -93,7 +102,7 @@ function Dashboard() {
               </div>
               <div>
                 <span className="label">{t('Pending')}</span>
-                <strong className="num">{inr(Math.round(billed - collected))}</strong>
+                <strong className="num">{inr(Math.round(pending))}</strong>
               </div>
             </div>
           </div>
@@ -108,7 +117,13 @@ function Dashboard() {
 
       <div className="stats four">
         <StatCard icon="building" tone="brand" label={t('Occupancy')} value={`${Math.round(occupancy)}%`} hint={t('{a} of {b} flats let', { a: let_, b: lettable.length })} />
-        <StatCard icon="users" tone="violet" label={t('Renters')} value={let_} hint={t('living with you now')} />
+        <StatCard
+          icon="users"
+          tone="violet"
+          label={t('Renters')}
+          value={let_ - movingIn}
+          hint={movingIn ? t('living now, {n} moving in soon', { n: movingIn }) : t('living with you now')}
+        />
         <StatCard icon="alert" tone="red" label={t('Overdue')} value={overdue.length} hint={overdue.length ? inr(Math.round(overdue.reduce((s, r) => s + Number(r.balance ?? 0), 0))) : t('all on time')} />
         <StatCard icon="doorIn" tone="amber" label={t('Vacant flats')} value={vacant.length} hint={t(vacant.length ? 'ready to let' : 'fully let')} />
       </div>
@@ -149,7 +164,7 @@ function Dashboard() {
           {prev > 0 && (
             <span className={`delta ${change >= 0 ? 'up' : 'down'}`}>
               <Icon name={change >= 0 ? 'trendUp' : 'trendDown'} size={14} />
-              {t('{n}% vs last month', { n: Math.abs(Math.round(change)) })}
+              {t('{n}% vs same days last month', { n: Math.abs(Math.round(change)) })}
             </span>
           )}
         </div>
@@ -196,7 +211,10 @@ function Dashboard() {
 
         <Section title={t('Your buildings')} action={<Link to="/buildings">{t('Manage')}</Link>}>
           <div className="stack">
-            {[...new Map(flats.map((f) => [f.building_id, f.building_name])).entries()].map(([id, name], i) => {
+            {[...new Map(flats.map((f) => [f.building_id, f.building_name])).entries()]
+              // Sold or unused buildings (no flats to let, no bills this month) stay off Home.
+              .filter(([id]) => flats.some((f) => f.building_id === id && (f.status === 'let' || f.status === 'vacant')) || sheet.some((r) => r.building_id === id))
+              .map(([id, name], i) => {
               const own = flats.filter((f) => f.building_id === id)
               const l = own.filter((f) => f.status === 'let').length
               const total = own.filter((f) => f.status === 'let' || f.status === 'vacant').length

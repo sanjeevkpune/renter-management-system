@@ -601,3 +601,10 @@ html.simple button, html.simple .button { min-height: 52px; font-size: 1.05rem; 
 .camera-box video { width: 100%; border-radius: 12px; background: #000; max-height: 60vh; object-fit: contain; }
 button.hint { box-shadow: none; font-weight: 500; min-height: 0; justify-content: flex-start; cursor: pointer; }
 button.hint:not(.amber) { background: var(--brand-soft); color: var(--brand-text); }
+
+/* Move-out: settlement preview */
+.settle-preview { display: grid; gap: 8px; background: var(--surface-2, #f7f7fb); }
+.mini-dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; }
+.mini-dl dt { color: var(--muted, #6b7280); }
+.mini-dl dd { margin: 0; text-align: right; }
+button.danger-text, .link.danger-text { color: var(--red); }

@@ -62,6 +62,7 @@ export function buildSettlementPdf(s: Settlement, renterName: string, unpaid: Un
   doc.setFont('helvetica', 'bold').text('Less: amounts due', M, y)
   y += 6
   if (unpaid.length === 0) row('Unpaid bills', 'none', false, 3)
+  if (Number(s.bills_credit ?? 0) >= 0.5) row('Paid more than billed (returned)', '- ' + rs(s.bills_credit), false, 3)
   for (const b of unpaid) row(`Bill ${monthName(b.billing_month)} (total ${rs(b.total_amount)}, paid ${rs(b.paid_amount)})`, rs(b.balance), false, 3)
   for (const d of deductions) row(d.description, rs(d.amount), false, 3)
   rule()

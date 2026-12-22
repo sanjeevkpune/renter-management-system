@@ -364,11 +364,19 @@ export function SettlementCard({
             got {inr(s.advance_received)}, returned {inr(s.advance_refunded)}
           </em>
         </div>
-        <div>
-          <span>Unpaid bills</span>
-          <strong className={`num ${Number(s.bills_balance) > 0 ? 'amount-neg' : ''}`}>{inr(s.bills_balance)}</strong>
-          <em>{s.unpaid_bills ? `${s.unpaid_bills} bill(s)` : 'none'}</em>
-        </div>
+        {Number(s.bills_credit ?? 0) >= 0.5 ? (
+          <div>
+            <span>Paid extra on bills</span>
+            <strong className="num">{inr(s.bills_credit)}</strong>
+            <em>to give back</em>
+          </div>
+        ) : (
+          <div>
+            <span>Unpaid bills</span>
+            <strong className={`num ${Number(s.bills_balance) > 0 ? 'amount-neg' : ''}`}>{inr(s.bills_balance)}</strong>
+            <em>{s.unpaid_bills ? `${s.unpaid_bills} bill(s)` : 'none'}</em>
+          </div>
+        )}
         <div>
           <span>Deductions</span>
           <strong className={`num ${Number(s.deductions) > 0 ? 'amount-neg' : ''}`}>{inr(s.deductions)}</strong>
@@ -415,7 +423,7 @@ export function SettlementCard({
         <p className="muted small">
           {net > 0
             ? `After using the advance, ${inr(net)} is still to be collected. Record it against the unpaid bills from the Bills page of those months.`
-            : `After taking out the dues${Number(s.deductions) ? ' and deductions' : ''}, ${inr(-net)} is to be paid back to the renter (record it as "Advance refund").`}
+            : `${Number(s.bills_credit ?? 0) >= 0.5 ? `The renter paid ${inr(s.bills_credit)} more than billed. ` : ''}After taking out the dues${Number(s.deductions) ? ' and deductions' : ''}, ${inr(-net)} is to be paid back to the renter (record it as "Advance refund").`}
         </p>
       )}
       <div className="actions">

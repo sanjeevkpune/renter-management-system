@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { PageHeader, Skeleton } from '../components/ui'
 import { toast } from '../components/Toaster'
 import { CHANNEL_LABEL, STATUS_LABEL, logMessage, queueEmail, when } from '../lib/messages'
-import { MODE_LABEL, PURPOSE_LABEL, inr, monthName, rupeesInWords, showDate } from '../lib/format'
+import { MODE_LABEL, PURPOSE_LABEL, inr, monthName, rupeesInWords, showDate, text } from '../lib/format'
 import { downloadReceipt, receiptMessage, receiptTitle, shareReceipt } from '../lib/receipt'
-import { openPhoto } from '../lib/photos'
+import { openPhoto, removePhoto } from '../lib/photos'
 import { t } from '../lib/prefs'
-import { loadSettings, supabase, type ReceiptDetails, type RenterMessage, type Settings } from '../lib/supabase'
+import { loadSettings, supabase, type PaymentMode, type ReceiptDetails, type RenterMessage, type Settings } from '../lib/supabase'
 
 export default function Receipt() {
   const { id } = useParams()
@@ -20,6 +20,9 @@ export default function Receipt() {
   const [renter, setRenter] = useState<{ id: string; email: string | null } | null>(null)
   const [sent, setSent] = useState<RenterMessage[]>([])
   const [proof, setProof] = useState<string | null>(null)
+  const [fixing, setFixing] = useState(false)
+  const [reload, setReload] = useState(0)
+  const navigate = useNavigate()
 
   const loadMessages = useCallback(async () => {
     const m = await supabase.from('renter_messages').select('*').eq('payment_id', id!).order('created_at', { ascending: false })
@@ -63,7 +66,7 @@ export default function Receipt() {
       .single()
       .then(({ data }) => setProof((data as { proof_path: string | null } | null)?.proof_path ?? null))
     loadSettings().then(setSettings)
-  }, [id])
+  }, [id, reload])
 
   if (!r) return error ? <p className="error">{error}</p> : <Skeleton rows={3} />
 
@@ -88,6 +91,17 @@ export default function Receipt() {
     } catch (e) {
       toast((e as Error).message, 'error')
     }
+  }
+
+  // Delete a payment recorded by mistake. Its receipt number is not reused.
+  const remove = async () => {
+    if (!window.confirm(`Delete this payment of ${inr(r.amount)} (receipt ${r.receipt_no})? The bill goes back to unpaid for this amount. This cannot be undone.`))
+      return
+    const { error } = await supabase.from('payments').delete().eq('id', r.id)
+    if (error) return setError(error.message)
+    await removePhoto(proof)
+    toast(`Payment ${r.receipt_no} deleted`)
+    navigate(r.billing_month ? `/bills?month=${r.billing_month.slice(0, 7)}` : `/bills`, { replace: true })
   }
 
   const emailed = sent.find((m) => m.auto) ?? sent.find((m) => m.channel === 'email')
@@ -175,7 +189,29 @@ export default function Receipt() {
             <Icon name="eye" size={18} /> {t('See payment screenshot')}
           </button>
         )}
+        {!fixing && (
+          <div className="row wrap" style={{ justifyContent: 'center', gap: 8 }}>
+            <button className="link sm" onClick={() => setFixing(true)}>
+              <Icon name="edit" size={16} /> {t('Correct this payment')}
+            </button>
+            <button className="link sm danger-text" onClick={remove}>
+              <Icon name="trash" size={16} /> {t('Delete payment')}
+            </button>
+          </div>
+        )}
       </div>
+      {fixing && (
+        <FixPayment
+          r={r}
+          onDone={(changed) => {
+            setFixing(false)
+            if (changed) {
+              toast('Payment corrected. Send the receipt again so the renter has the right one.')
+              setReload((n) => n + 1)
+            }
+          }}
+        />
+      )}
       {sent.length > 0 && (
         <div className="card list-card" style={{ marginTop: 14 }}>
           {sent.map((m) => (
@@ -208,5 +244,74 @@ export default function Receipt() {
         </p>
       )}
     </div>
+  )
+}
+
+/** Correct a payment typed wrongly: amount, mode, date, reference, note. */
+function FixPayment({ r, onDone }: { r: ReceiptDetails; onDone: (changed: boolean) => void }) {
+  const [amount, setAmount] = useState(String(r.amount))
+  const [mode, setMode] = useState<PaymentMode>(r.mode)
+  const [paidOn, setPaidOn] = useState(r.paid_on)
+  const [reference, setReference] = useState(r.reference ?? '')
+  const [notes, setNotes] = useState(r.notes ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    const { error } = await supabase
+      .from('payments')
+      .update({ amount: Number(amount), mode, paid_on: paidOn, reference: text(reference), notes: text(notes) })
+      .eq('id', r.id)
+    setBusy(false)
+    if (error) setError(error.message)
+    else onDone(true)
+  }
+
+  return (
+    <form onSubmit={save} className="card form-grid" style={{ marginTop: 14 }}>
+      <strong>{t('Correct this payment')}</strong>
+      <div className="form-grid two">
+        <label>
+          {t('Amount (₹)')}
+          <input required type="number" min="1" step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </label>
+        <label>
+          {t('Date')}
+          <input required type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+        </label>
+      </div>
+      <label>
+        {t('Paid by')}
+        <div className="tabs" style={{ width: '100%' }}>
+          {(['upi', 'cash', 'bank_transfer', 'cheque'] as const).map((m) => (
+            <button type="button" key={m} className={mode === m ? 'tab active' : 'tab'} style={{ flex: 1 }} onClick={() => setMode(m)}>
+              {MODE_LABEL[m]}
+            </button>
+          ))}
+        </div>
+      </label>
+      <div className="form-grid two">
+        <label>
+          {t('Transaction / cheque no. (optional)')}
+          <input value={reference} onChange={(e) => setReference(e.target.value)} />
+        </label>
+        <label>
+          {t('Note (optional)')}
+          <input value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
+      </div>
+      <p className="muted small">The receipt number stays the same. If the date moves to another financial year, the number is not changed.</p>
+      {error && <p className="error small">{error}</p>}
+      <div className="actions">
+        <button disabled={busy}>
+          <Icon name="check" size={16} /> {busy ? t('Saving…') : t('Save correction')}
+        </button>
+        <button type="button" className="secondary" onClick={() => onDone(false)}>
+          {t('Cancel')}
+        </button>
+      </div>
+    </form>
   )
 }

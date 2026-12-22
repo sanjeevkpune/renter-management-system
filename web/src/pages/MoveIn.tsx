@@ -3,7 +3,7 @@ import { previousPage } from '../lib/backnav'
 import { useNavigate, useParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { PageHeader, Skeleton } from '../components/ui'
-import { num, text, today } from '../lib/format'
+import { MOBILE_ERROR, cleanMobile, num, text, today } from '../lib/format'
 import { supabase, type FlatOverview, type Renter } from '../lib/supabase'
 
 export default function MoveIn() {
@@ -28,15 +28,25 @@ export default function MoveIn() {
     Promise.all([
       supabase.from('flat_overview').select('*').eq('id', flatId!).single(),
       supabase.from('renters').select('*').order('full_name'),
-    ]).then(([f, r]) => {
+      supabase.from('flat_overview').select('renter_id').not('renter_id', 'is', null),
+    ]).then(([f, r, living]) => {
       setFlat(f.data as FlatOverview)
-      setRenters((r.data as Renter[]) ?? [])
+      // Someone already living in another flat can't move in here as well.
+      const busyIds = new Set(((living.data ?? []) as { renter_id: string }[]).map((x) => x.renter_id))
+      setRenters(((r.data as Renter[]) ?? []).filter((x) => !busyIds.has(x.id)))
       setError(f.error?.message ?? null)
     })
   }, [flatId])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    const mobile = cleanMobile(phone)
+    const wa = cleanMobile(whatsapp)
+    if (!existing && (mobile == null || wa == null)) {
+      setError(`${mobile == null ? 'Mobile' : 'WhatsApp'} number: ${MOBILE_ERROR}`)
+      return
+    }
+    setError(null)
     setBusy(true)
     const { error } = await supabase.rpc('move_in', {
       p_flat_id: flatId,
@@ -47,8 +57,8 @@ export default function MoveIn() {
       p_due_day: Number(dueDay),
       p_renter_id: existing || null,
       p_renter_name: existing ? null : name,
-      p_renter_phone: existing ? null : text(phone),
-      p_renter_whatsapp: existing ? null : text(whatsapp),
+      p_renter_phone: existing ? null : mobile || null,
+      p_renter_whatsapp: existing ? null : wa || null,
       p_notes: text(notes),
     })
     setBusy(false)

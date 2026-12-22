@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import Icon, { type IconName } from '../components/Icon'
 import { Avatar, PageHeader, Section } from '../components/ui'
 import { toast } from '../components/Toaster'
@@ -17,7 +17,25 @@ const FIELDS: [string, string][] = [
 ]
 
 export default function Settings() {
-  const { profile, signOut } = useAuth()
+  const { profile, signOut, patchProfile } = useAuth()
+  const { pathname } = useLocation()
+  // Phones open this page as "More" (with shortcuts); the desktop sidebar opens it as Settings.
+  const isMore = pathname === '/more'
+  const [myName, setMyName] = useState('')
+  useEffect(() => {
+    // The login email (before the @) is only a stand-in until a real name is saved.
+    const n = profile?.full_name ?? ''
+    setMyName(profile?.email && n === profile.email.split('@')[0] ? '' : n)
+  }, [profile?.full_name, profile?.email])
+
+  async function saveName(e: FormEvent) {
+    e.preventDefault()
+    if (!profile || !myName.trim()) return
+    const { error } = await supabase.from('profiles').update({ full_name: myName.trim() }).eq('id', profile.id)
+    if (error) return toast(error.message, 'error')
+    patchProfile({ full_name: myName.trim() })
+    toast('Your name is saved')
+  }
   const [values, setValues] = useState<S>({})
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -39,8 +57,8 @@ export default function Settings() {
 
   return (
     <div className="narrow-page" style={{ maxWidth: 760 }}>
-      <PageHeader title={t('More')} subtitle={t('Everything else, and your settings')} />
-      <div className="tiles">
+      <PageHeader title={t(isMore ? 'More' : 'Settings')} subtitle={t(isMore ? 'Everything else, and your settings' : 'Receipts, UPI, reminders and your account')} />
+      {isMore && <div className="tiles">
         {TILES.map(([to, title, sub, icon, tone]) => (
           <Link key={to} to={to} className="tile">
             <span className={`stat-icon tone-${tone}`}>
@@ -50,7 +68,7 @@ export default function Settings() {
             <span className="muted">{t(sub)}</span>
           </Link>
         ))}
-      </div>
+      </div>}
 
       <Section title={t('Display')}>
         <PrefsCard />
@@ -94,6 +112,18 @@ export default function Settings() {
             <Icon name="logout" size={16} /> {t('Log out')}
           </button>
         </div>
+        <form onSubmit={saveName} className="card form-grid two" style={{ marginTop: 10 }}>
+          <label>
+            {t('Your name')}
+            <input value={myName} placeholder="e.g. Sanjeev Kumar" onChange={(e) => setMyName(e.target.value)} />
+            <small className="muted">{t('Shown on Home, in the admin list and as "Recorded by" on receipts.')}</small>
+          </label>
+          <div style={{ alignSelf: 'end' }}>
+            <button disabled={!myName.trim()}>
+              <Icon name="check" size={16} /> {t('Save name')}
+            </button>
+          </div>
+        </form>
       </Section>
     </div>
   )

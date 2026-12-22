@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Progress } from '../components/ui'
 import { toast } from '../components/Toaster'
-import { BUILDING_STATUS_LABEL, FLAT_STATUS_LABEL, text } from '../lib/format'
+import { BUILDING_STATUS_LABEL, FLAT_STATUS_LABEL, plural, text } from '../lib/format'
 import { supabase, type Building, type Flat } from '../lib/supabase'
 
 export default function Buildings() {
@@ -50,7 +50,7 @@ export default function Buildings() {
     <div>
       <PageHeader
         title="Buildings"
-        subtitle={`${visible.length} building(s) · ${totalFlats.length} flats · ${totalFlats.filter((f) => f.status === 'let').length} let`}
+        subtitle={`${plural(visible.length, 'building')} · ${plural(totalFlats.length, 'flat')} · ${totalFlats.filter((f) => f.status === 'let').length} let`}
       />
       {error && <p className="error">{error}</p>}
       <div className="grid">
@@ -78,7 +78,7 @@ export default function Buildings() {
                   <Progress value={occ} />
                 </div>
                 <div className="chips">
-                  <span className="badge brand plain">{own.length} flats</span>
+                  <span className="badge brand plain">{plural(own.length, 'flat')}</span>
                   {Object.entries(counts).map(([status, n]) => (
                     <span key={status} className={`badge ${status === 'let' ? 'green' : status === 'vacant' ? 'amber' : ''}`}>
                       {FLAT_STATUS_LABEL[status as Flat['status']]}: {n}
