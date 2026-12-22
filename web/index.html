@@ -4,11 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Renter Management</title>
-    <meta name="theme-color" content="#1f5f8b" />
+    <title>Rentals</title>
+    <meta name="theme-color" content="#f1f5f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#08191e" media="(prefers-color-scheme: dark)" />
+    <style>
+      .boot { min-height: 100vh; display: grid; place-items: center; background: #0a2f3a; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot"><img src="/favicon.svg" width="88" height="88" alt="Rentals is opening" /></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

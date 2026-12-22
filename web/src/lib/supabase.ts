@@ -15,6 +15,8 @@ export interface Profile {
   full_name: string | null
   role: Role
   active: boolean
+  /** Can add, block and remove other admins (the master admin always can). */
+  full_access: boolean
   created_at: string
 }
 
@@ -23,6 +25,7 @@ export interface Invite {
   role: Role
   full_name: string | null
   phone: string | null
+  full_access: boolean
   invited_at: string
 }
 
@@ -151,6 +154,73 @@ export interface ReceiptDetails {
   bill_total: number | null
   bill_paid: number | null
   recorded_by_name: string | null
+}
+
+export type DocType = 'id_proof' | 'address_proof' | 'employment' | 'agreement' | 'police_verification' | 'photo' | 'other'
+
+export interface RenterDocument {
+  id: string
+  renter_id: string
+  doc_type: DocType
+  title: string | null
+  file_path: string
+  file_name: string
+  mime_type: string | null
+  size_bytes: number | null
+  created_at: string
+}
+
+export type MessageKind = 'bill' | 'reminder' | 'receipt' | 'other'
+export type MessageChannel = 'whatsapp' | 'sms' | 'email' | 'share' | 'other'
+export type MessageStatus = 'queued' | 'sending' | 'sent' | 'failed' | 'skipped'
+
+/** One message to a renter (renter_messages table). */
+export interface RenterMessage {
+  id: string
+  renter_id: string
+  tenancy_id: string | null
+  bill_id: string | null
+  payment_id: string | null
+  kind: MessageKind
+  channel: MessageChannel
+  status: MessageStatus
+  auto: boolean
+  to_address: string | null
+  subject: string | null
+  body: string | null
+  error: string | null
+  created_at: string
+  sent_at: string | null
+}
+
+/** Money position of one stay (tenancy_settlement view). */
+export interface Settlement {
+  tenancy_id: string
+  renter_id: string
+  flat_id: string
+  flat_label: string
+  building_id: string
+  building_name: string
+  start_date: string
+  end_date: string | null
+  monthly_rent: number
+  advance_agreed: number
+  end_meter_reading: number | null
+  bills_total: number
+  bills_paid: number
+  bills_balance: number
+  unpaid_bills: number
+  advance_received: number
+  advance_refunded: number
+  advance_held: number
+  other_received: number
+  /** > 0: renter still owes this after using the advance. < 0: owner owes it back. */
+  net_due: number
+  last_payment_on: string | null
+  /** Kept from the advance for damage, cleaning etc. */
+  deductions: number
+  /** Paid more than billed: money to give back (added 18 Dec 2026; missing before that migration). */
+  bills_credit?: number
 }
 
 export type Settings = Record<string, string | null>

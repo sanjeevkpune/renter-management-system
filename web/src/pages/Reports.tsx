@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
+import ErrorNote from '../components/ErrorNote'
+import Icon from '../components/Icon'
+import { EmptyState, PageHeader, Progress, Section } from '../components/ui'
 import { EXPENSE_LABEL, financialYear, inr, today, yearRange } from '../lib/format'
-import { supabase } from '../lib/supabase'
+import { loadSettings, supabase } from '../lib/supabase'
+import { buildTaxPackPdf, type LedgerEntry } from '../lib/taxpack'
 
-interface Entry {
-  entry_date: string
-  building_id: string | null
-  building_name: string
-  category: string
-  amount: number
-  electricity_part: number
-  mode: string | null
-  description: string | null
-}
+type Entry = LedgerEntry
 
 const INCOME_LABEL: Record<string, string> = {
   rent_electricity: 'Rent & electricity',
@@ -52,10 +47,20 @@ export default function Reports() {
       })
   }, [year])
 
-  const buildings = useMemo(
-    () => [...new Map(entries.filter((e) => e.building_id).map((e) => [e.building_id!, e.building_name])).entries()],
-    [entries],
-  )
+  // Every active building, plus any other building that has money in this year.
+  const [allBuildings, setAllBuildings] = useState<{ id: string; name: string; status: string }[]>([])
+  useEffect(() => {
+    supabase
+      .from('buildings')
+      .select('id, name, status')
+      .order('name')
+      .then(({ data }) => setAllBuildings((data as { id: string; name: string; status: string }[]) ?? []))
+  }, [])
+  const buildings = useMemo(() => {
+    const m = new Map(allBuildings.filter((b) => b.status === 'active').map((b) => [b.id, b.name]))
+    for (const e of entries) if (e.building_id && !m.has(e.building_id)) m.set(e.building_id, e.building_name)
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  }, [allBuildings, entries])
   const shown = entries.filter((e) => !building || e.building_id === building)
   const income = shown.filter((e) => !isExpense(e.category))
   const expenses = shown.filter((e) => isExpense(e.category))
@@ -80,11 +85,46 @@ export default function Reports() {
     URL.revokeObjectURL(a.href)
   }
 
+  async function downloadTaxPack() {
+    const doc = buildTaxPackPdf(year, shown, await loadSettings())
+    const b = building ? '-' + buildings.find(([id]) => id === building)?.[1] : ''
+    doc.save(`Rental-income-FY-${year}${b}.pdf`.replace(/\s+/g, '-'))
+  }
+
+  const monthly = months.map((m) => {
+    const e = shown.filter((x) => x.entry_date.startsWith(m))
+    return {
+      m,
+      r: sum(e.filter((x) => x.category === 'rent_electricity')),
+      o: sum(e.filter((x) => !isExpense(x.category) && x.category !== 'rent_electricity')),
+      x: -sum(e.filter((y) => isExpense(y.category))),
+      net: sum(e),
+    }
+  })
+  const peak = Math.max(1, ...monthly.map((v) => Math.max(v.r + v.o, v.x)))
+  const cats = Object.keys(EXPENSE_LABEL)
+    .map((c) => [c, -sum(expenses.filter((e) => e.category === 'expense_' + c))] as const)
+    .filter(([, v]) => v)
+    .sort((a, b) => b[1] - a[1])
+  const catMax = Math.max(1, ...cats.map(([, v]) => v))
+  const monthShort = (m: string) => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' })
+
   return (
     <div>
-      <h2>Reports</h2>
-      <div className="inline-controls">
+      <PageHeader title="Reports" subtitle="Income, expenses and profit for the year">
+        {kind === 'fy' && (
+          <button onClick={downloadTaxPack} disabled={!shown.length}>
+            <Icon name="file" size={16} /> Tax statement (ITR)
+          </button>
+        )}
+        <button className="secondary" onClick={downloadCsv} disabled={!shown.length}>
+          <Icon name="download" size={16} /> Excel (CSV)
+        </button>
+      </PageHeader>
+      <div className="inline-controls" style={{ marginBottom: 16 }}>
         <select
+          aria-label="Type of year"
+          className="compact"
           value={kind}
           onChange={(e) => {
             const k = e.target.value as 'fy' | 'cy'
@@ -95,14 +135,14 @@ export default function Reports() {
           <option value="fy">Financial year (Apr–Mar)</option>
           <option value="cy">Calendar year (Jan–Dec)</option>
         </select>
-        <select value={year} onChange={(e) => setYear(e.target.value)}>
+        <select aria-label="Year" className="compact" value={year} onChange={(e) => setYear(e.target.value)}>
           {years.map((y) => (
             <option key={y} value={y}>
               {kind === 'fy' ? `FY ${y}` : y}
             </option>
           ))}
         </select>
-        <select value={building} onChange={(e) => setBuilding(e.target.value)}>
+        <select aria-label="Building" className="compact" value={building} onChange={(e) => setBuilding(e.target.value)}>
           <option value="">All buildings</option>
           {buildings.map(([id, name]) => (
             <option key={id} value={id}>
@@ -111,121 +151,149 @@ export default function Reports() {
           ))}
         </select>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
 
-      <div className="stats">
-        <div className="stat">
-          <span className="muted small">Money in</span>
-          <strong>{inr(sum(income))}</strong>
+      <section className="hero">
+        <div className="eyebrow">Net profit, {kind === 'fy' ? `FY ${year}` : year}</div>
+        <div className="hero-figures" style={{ marginTop: 6 }}>
+          <div className="big num">{inr(sum(shown))}</div>
+          <div className="hero-split">
+            <div>
+              <span className="label">Money in</span>
+              <strong className="num">{inr(sum(income))}</strong>
+            </div>
+            <div>
+              <span className="label">Expenses</span>
+              <strong className="num">{inr(-sum(expenses))}</strong>
+            </div>
+            <div>
+              <span className="label">Electricity part</span>
+              <strong className="num">{inr(sum(rent, (e) => Number(e.electricity_part)))}</strong>
+            </div>
+          </div>
         </div>
-        <div className="stat">
-          <span className="muted small">Expenses</span>
-          <strong>{inr(-sum(expenses))}</strong>
-        </div>
-        <div className="stat">
-          <span className="muted small">Net</span>
-          <strong>{inr(sum(shown))}</strong>
-        </div>
-      </div>
-      <p className="muted small">
-        Rent & electricity collected {inr(sum(rent))} (of which electricity about {inr(sum(rent, (e) => Number(e.electricity_part)))}). Money
-        in includes advances received, less advances refunded.
+      </section>
+      <p className="muted small" style={{ marginTop: 10 }}>
+        Rent & electricity collected {inr(sum(rent))}. Money in includes advances received, less advances refunded.
       </p>
+
+      <Section
+        title="Month by month"
+        action={
+          <span className="legend">
+            <span>
+              <i style={{ background: 'var(--brand)' }} />
+              In
+            </span>
+            <span>
+              <i style={{ background: '#c9705f' }} />
+              Out
+            </span>
+          </span>
+        }
+      >
+        <div className="card">
+          <div className="bars" role="img" aria-label="Money in and out for each month. The table below has the figures.">
+            {monthly.map((v) => (
+              <div className="bar-col" key={v.m} title={`${monthShort(v.m)}: in ${inr(v.r + v.o)}, out ${inr(v.x)}`}>
+                <div className="bar-stack">
+                  <span className="bar in" style={{ height: `${((v.r + v.o) / peak) * 100}%` }} />
+                  <span className="bar out" style={{ height: `${(v.x / peak) * 100}%` }} />
+                </div>
+                <small>{monthShort(v.m)}</small>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th className="num">Rent & elec.</th>
+                <th className="num">Other in</th>
+                <th className="num">Expenses</th>
+                <th className="num">Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              {monthly.map((v) => (
+                <tr key={v.m}>
+                  <td>{new Date(v.m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</td>
+                  <td className="num">{cell(v.r)}</td>
+                  <td className="num">{cell(v.o)}</td>
+                  <td className="num">{cell(v.x)}</td>
+                  <td className="num">
+                    <strong className={v.net < 0 ? 'amount-neg' : ''}>{cell(v.net)}</strong>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>Total</th>
+                <th className="num">{inr(sum(rent))}</th>
+                <th className="num">{inr(sum(income) - sum(rent))}</th>
+                <th className="num">{inr(-sum(expenses))}</th>
+                <th className="num">{inr(sum(shown))}</th>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </Section>
 
       {!building && buildings.length > 0 && (
-        <>
-          <h3>By building</h3>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Building</th>
-                  <th>Rent & elec.</th>
-                  <th>Advances (net)</th>
-                  <th>Expenses</th>
-                  <th>Net</th>
-                </tr>
-              </thead>
-              <tbody>
-                {buildings.map(([id, name]) => {
-                  const b = entries.filter((e) => e.building_id === id)
-                  return (
-                    <tr key={id}>
-                      <td>{name}</td>
-                      <td>{inr(sum(b.filter((e) => e.category === 'rent_electricity')))}</td>
-                      <td>{inr(sum(b.filter((e) => e.category.startsWith('advance'))))}</td>
-                      <td>{inr(-sum(b.filter((e) => isExpense(e.category))))}</td>
-                      <td>
-                        <strong>{inr(sum(b))}</strong>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-
-      <h3>Month by month</h3>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Month</th>
-              <th>Rent & elec.</th>
-              <th>Other in</th>
-              <th>Expenses</th>
-              <th>Net</th>
-            </tr>
-          </thead>
-          <tbody>
-            {months.map((m) => {
-              const e = shown.filter((x) => x.entry_date.startsWith(m))
-              const r = e.filter((x) => x.category === 'rent_electricity')
-              const o = e.filter((x) => !isExpense(x.category) && x.category !== 'rent_electricity')
-              const x = e.filter((y) => isExpense(y.category))
+        <Section title="By building">
+          <div className="stats cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+            {buildings.map(([id, name]) => {
+              const b = entries.filter((e) => e.building_id === id)
               return (
-                <tr key={m}>
-                  <td>{new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</td>
-                  <td>{cell(sum(r))}</td>
-                  <td>{cell(sum(o))}</td>
-                  <td>{cell(-sum(x))}</td>
-                  <td>{cell(sum(e))}</td>
-                </tr>
+                <div className="card stack" key={id}>
+                  <div className="row">
+                    <span className="stat-icon tone-brand" style={{ margin: 0 }}>
+                      <Icon name="building" size={18} />
+                    </span>
+                    <strong className="grow">{name}</strong>
+                    <strong className="num amount-pos">{inr(sum(b))}</strong>
+                  </div>
+                  <div className="breakdown">
+                    <div>
+                      <span>Rent & elec.</span>
+                      <strong className="num">{inr(sum(b.filter((e) => e.category === 'rent_electricity')))}</strong>
+                    </div>
+                    <div>
+                      <span>Advances</span>
+                      <strong className="num">{inr(sum(b.filter((e) => e.category.startsWith('advance'))))}</strong>
+                    </div>
+                    <div>
+                      <span>Expenses</span>
+                      <strong className="num">{inr(-sum(b.filter((e) => isExpense(e.category))))}</strong>
+                    </div>
+                  </div>
+                </div>
               )
             })}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th>Total</th>
-              <th>{inr(sum(rent))}</th>
-              <th>{inr(sum(income) - sum(rent))}</th>
-              <th>{inr(-sum(expenses))}</th>
-              <th>{inr(sum(shown))}</th>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+          </div>
+        </Section>
+      )}
 
-      <h3>Expenses by type</h3>
-      {expenses.length === 0 && <p className="muted">No expenses in this period.</p>}
-      <ul className="plain">
-        {Object.keys(EXPENSE_LABEL).map((c) => {
-          const v = -sum(expenses.filter((e) => e.category === 'expense_' + c))
-          return v ? (
-            <li key={c}>
-              {label('expense_' + c)}: <strong>{inr(v)}</strong>
-            </li>
-          ) : null
-        })}
-      </ul>
-
-      <p>
-        <button className="secondary" onClick={downloadCsv} disabled={!shown.length}>
-          Download for Excel (CSV)
-        </button>
-      </p>
+      <Section title="Expenses by type">
+        {cats.length === 0 ? (
+          <EmptyState icon="wallet" title="No expenses in this period">Repairs, taxes and bills you add under Expenses are totalled here.</EmptyState>
+        ) : (
+          <div className="card cat-bars">
+            {cats.map(([c, v]) => (
+              <div className="cat-bar" key={c}>
+                <div className="row-between">
+                  <span>{label('expense_' + c)}</span>
+                  <strong className="num">{inr(v)}</strong>
+                </div>
+                <Progress value={(v / catMax) * 100} tone="red" />
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
     </div>
   )
 }

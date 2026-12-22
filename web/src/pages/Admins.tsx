@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import ErrorNote from '../components/ErrorNote'
+import Icon from '../components/Icon'
+import { Avatar, PageHeader, Section } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { inviteMessage, openExternal, smsLink, whatsAppLink } from '../lib/share'
 import { supabase, type Invite, type Profile, type Role } from '../lib/supabase'
@@ -6,12 +9,13 @@ import { supabase, type Invite, type Profile, type Role } from '../lib/supabase'
 const ROLE_LABEL: Record<Role, string> = { master_admin: 'Master admin', admin: 'Admin' }
 
 export default function Admins() {
-  const { isMaster, profile: me } = useAuth()
+  const { isFull, profile: me } = useAuth()
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
+  const [full, setFull] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -36,7 +40,7 @@ export default function Admins() {
 
   async function invite(e: FormEvent) {
     e.preventDefault()
-    const row = { email: email.trim().toLowerCase(), role: 'admin' as Role, full_name: name.trim() || null, phone: phone.trim() || null }
+    const row = { email: email.trim().toLowerCase(), role: 'admin' as Role, full_name: name.trim() || null, phone: phone.trim() || null, full_access: full }
     const { error } = await supabase.from('admin_invites').insert(row)
     setError(error?.message ?? null)
     await load()
@@ -44,6 +48,7 @@ export default function Admins() {
       setEmail('')
       setName('')
       setPhone('')
+      setFull(false)
       // Open WhatsApp straight away with the invite ready to send.
       if (row.phone) openExternal(whatsAppLink(row.phone, inviteMessage(row.full_name, row.email)))
     }
@@ -53,105 +58,125 @@ export default function Admins() {
   const pending = invites.filter((i) => !joined.has(i.email))
 
   return (
-    <div>
-      <h2>Admins</h2>
-      {error && <p className="error">{error}</p>}
-      <table>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Email</th>
-            <th>Role</th>
-            <th>Status</th>
-            {isMaster && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {profiles.map((p) => (
-            <tr key={p.id}>
-              <td>{p.full_name}</td>
-              <td>{p.email}</td>
-              <td>{ROLE_LABEL[p.role]}</td>
-              <td>{p.active ? 'Active' : 'Blocked'}</td>
-              {isMaster && (
-                <td className="actions">
-                  {p.id !== me?.id && p.role !== 'master_admin' && (
-                    <>
-                      <button className="secondary" onClick={() => run(supabase.from('profiles').update({ active: !p.active }).eq('id', p.id))}>
-                        {p.active ? 'Block' : 'Unblock'}
-                      </button>
-                      <button
-                        className="danger"
-                        onClick={() =>
-                          run(
-                            supabase
-                              .from('admin_invites')
-                              .delete()
-                              .eq('email', p.email)
-                              .then(() => supabase.from('profiles').delete().eq('id', p.id)),
-                          )
-                        }
-                      >
-                        Remove
-                      </button>
-                    </>
-                  )}
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="narrow-page" style={{ maxWidth: 820 }}>
+      <PageHeader title="Admins" subtitle="Family members who can use the app" />
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <div className="card list-card">
+        {profiles.map((p) => (
+          <div className="list-row wrap" key={p.id}>
+            <Avatar name={p.full_name || p.email} size={44} />
+            <div className="grow">
+              <div className="title ellipsis">{p.full_name || p.email}</div>
+              <div className="sub ellipsis">{p.email}</div>
+            </div>
+            <span className={`badge ${p.role === 'master_admin' ? 'brand' : p.full_access ? 'blue' : ''} plain`}>
+              {p.role === 'admin' && p.full_access ? 'Admin, full rights' : ROLE_LABEL[p.role]}
+            </span>
+            <span className={`badge ${p.active ? 'green' : 'red'}`}>{p.active ? 'Active' : 'Blocked'}</span>
+            {isFull && p.id !== me?.id && p.role !== 'master_admin' && (
+              <div className="actions">
+                <button
+                  className="soft sm"
+                  title={p.full_access ? 'Take away the right to manage admins' : 'Let them add, block and remove admins too'}
+                  onClick={() => run(supabase.from('profiles').update({ full_access: !p.full_access }).eq('id', p.id))}
+                >
+                  <Icon name="shield" size={16} /> {p.full_access ? 'Remove full rights' : 'Give full rights'}
+                </button>
+                <button className="secondary sm" onClick={() => run(supabase.from('profiles').update({ active: !p.active }).eq('id', p.id))}>
+                  {p.active ? 'Block' : 'Unblock'}
+                </button>
+                <button
+                  className="danger-soft sm"
+                  onClick={() =>
+                    window.confirm(`Remove ${p.full_name || p.email}? They will not be able to log in until you invite them again.`) &&
+                    run(
+                      supabase
+                        .from('admin_invites')
+                        .delete()
+                        .eq('email', p.email)
+                        .then(() => supabase.from('profiles').delete().eq('id', p.id)),
+                    )
+                  }
+                >
+                  <Icon name="trash" size={16} /> Remove
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
 
-      {isMaster ? (
+      {isFull ? (
         <>
-          <h3>Invite a family member</h3>
-          <form onSubmit={invite}>
-            <label>
-              Name
-              <input value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <label>
-              Mobile number (for WhatsApp / SMS)
-              <input type="tel" inputMode="tel" placeholder="98xxxxxxxx" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            </label>
-            <label>
-              Email (they log in with this)
-              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-            </label>
-            <button>Invite and send on WhatsApp</button>
-          </form>
-          <p className="muted">
-            WhatsApp opens with the invite ready; just tap Send. Admins can manage everything except other admins.
-          </p>
           {pending.length > 0 && (
-            <>
-              <h3>Invited, not logged in yet</h3>
-              <ul className="plain">
+            <Section title="Invited, not logged in yet">
+              <div className="card list-card">
                 {pending.map((i) => (
-                  <li key={i.email}>
-                    {i.full_name ? `${i.full_name} (${i.email})` : i.email}{' '}
-                    {i.phone && (
-                      <>
-                        <button className="link" onClick={() => openExternal(whatsAppLink(i.phone!, inviteMessage(i.full_name, i.email)))}>
-                          WhatsApp
-                        </button>{' '}
-                        <button className="link" onClick={() => openExternal(smsLink(i.phone!, inviteMessage(i.full_name, i.email)))}>
-                          SMS
-                        </button>{' '}
-                      </>
-                    )}
-                    <button className="link" onClick={() => run(supabase.from('admin_invites').delete().eq('email', i.email))}>
-                      cancel
-                    </button>
-                  </li>
+                  <div className="list-row wrap" key={i.email}>
+                    <span className="stat-icon tone-amber" style={{ margin: 0 }}>
+                      <Icon name="clock" size={18} />
+                    </span>
+                    <div className="grow">
+                      <div className="title ellipsis">
+                        {i.full_name || i.email}
+                        {i.full_access && <span className="badge plain blue" style={{ marginLeft: 8 }}>Full rights</span>}
+                      </div>
+                      {i.full_name && <div className="sub ellipsis">{i.email}</div>}
+                    </div>
+                    <div className="actions">
+                      {i.phone && (
+                        <>
+                          <button className="link sm" onClick={() => openExternal(whatsAppLink(i.phone!, inviteMessage(i.full_name, i.email)))}>
+                            <Icon name="send" size={16} /> WhatsApp
+                          </button>
+                          <button className="link sm" onClick={() => openExternal(smsLink(i.phone!, inviteMessage(i.full_name, i.email)))}>
+                            <Icon name="sms" size={16} /> SMS
+                          </button>
+                        </>
+                      )}
+                      <button className="link sm" onClick={() => run(supabase.from('admin_invites').delete().eq('email', i.email))}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
                 ))}
-              </ul>
-            </>
+              </div>
+            </Section>
           )}
+          <Section title="Invite a family member">
+            <form onSubmit={invite} className="card form-grid two">
+              <label>
+                Name
+                <input value={name} onChange={(e) => setName(e.target.value)} />
+              </label>
+              <label>
+                Mobile number (for WhatsApp / SMS)
+                <input type="tel" inputMode="tel" placeholder="98xxxxxxxx" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              </label>
+              <label className="span-2">
+                Email (they log in with this)
+                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+              </label>
+              <label className={`span-2 toggle ${full ? 'on' : ''}`} style={{ width: 'fit-content' }}>
+                <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
+                <Icon name="shield" size={16} /> Give full rights (can also add, block and remove admins)
+              </label>
+              <div className="span-2 stack">
+                <button className="whatsapp" style={{ width: 'fit-content' }}>
+                  <Icon name="userPlus" size={18} /> Invite and send on WhatsApp
+                </button>
+                <p className="muted small">
+                  WhatsApp opens with the invite ready; just tap Send. Every admin can manage flats, renters, bills and settings. Only
+                  admins with full rights can also manage other admins. Nobody can block or remove the master admin.
+                </p>
+              </div>
+            </form>
+          </Section>
         </>
       ) : (
-        <p className="muted">Only the master admin can add or remove admins.</p>
+        <p className="hint" style={{ marginTop: 16 }}>
+          <Icon name="shield" size={18} /> Only the master admin and admins with full rights can add or remove admins.
+        </p>
       )}
     </div>
   )

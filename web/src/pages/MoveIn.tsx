@@ -1,6 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { num, text, today } from '../lib/format'
+import { previousPage } from '../lib/backnav'
+import { useNavigate, useParams } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
+import Icon from '../components/Icon'
+import { PageHeader, Skeleton } from '../components/ui'
+import { MOBILE_ERROR, cleanMobile, num, text, today } from '../lib/format'
 import { supabase, type FlatOverview, type Renter } from '../lib/supabase'
 
 export default function MoveIn() {
@@ -25,15 +29,25 @@ export default function MoveIn() {
     Promise.all([
       supabase.from('flat_overview').select('*').eq('id', flatId!).single(),
       supabase.from('renters').select('*').order('full_name'),
-    ]).then(([f, r]) => {
+      supabase.from('flat_overview').select('renter_id').not('renter_id', 'is', null),
+    ]).then(([f, r, living]) => {
       setFlat(f.data as FlatOverview)
-      setRenters((r.data as Renter[]) ?? [])
+      // Someone already living in another flat can't move in here as well.
+      const busyIds = new Set(((living.data ?? []) as { renter_id: string }[]).map((x) => x.renter_id))
+      setRenters(((r.data as Renter[]) ?? []).filter((x) => !busyIds.has(x.id)))
       setError(f.error?.message ?? null)
     })
   }, [flatId])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    const mobile = cleanMobile(phone)
+    const wa = cleanMobile(whatsapp)
+    if (!existing && (mobile == null || wa == null)) {
+      setError(`${mobile == null ? 'Mobile' : 'WhatsApp'} number: ${MOBILE_ERROR}`)
+      return
+    }
+    setError(null)
     setBusy(true)
     const { error } = await supabase.rpc('move_in', {
       p_flat_id: flatId,
@@ -44,26 +58,26 @@ export default function MoveIn() {
       p_due_day: Number(dueDay),
       p_renter_id: existing || null,
       p_renter_name: existing ? null : name,
-      p_renter_phone: existing ? null : text(phone),
-      p_renter_whatsapp: existing ? null : text(whatsapp),
+      p_renter_phone: existing ? null : mobile || null,
+      p_renter_whatsapp: existing ? null : wa || null,
       p_notes: text(notes),
     })
     setBusy(false)
     if (error) setError(error.message)
-    else navigate(`/buildings/${flat!.building_id}`)
+    else if (previousPage()?.startsWith(`/buildings/${flat!.building_id}`)) navigate(-1)
+    else navigate(`/buildings/${flat!.building_id}`, { replace: true })
   }
 
-  if (!flat) return <p className="muted">{error ?? 'Loading…'}</p>
+  if (!flat) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={3} />
 
   return (
     <div className="narrow-page">
-      <p>
-        <Link to={`/buildings/${flat.building_id}`}>← {flat.building_name}</Link>
-      </p>
-      <h2>
-        Move in: {flat.building_name}, flat {flat.label}
-      </h2>
-      {error && <p className="error">{error}</p>}
+      <PageHeader
+        back={{ to: `/buildings/${flat.building_id}`, label: flat.building_name }}
+        title={`Move in to flat ${flat.label}`}
+        subtitle={`Add the renter and the agreement for this flat in ${flat.building_name}`}
+      />
+      {error && <ErrorNote>{error}</ErrorNote>}
       <form onSubmit={submit}>
         <fieldset>
           <legend>Renter</legend>
@@ -99,6 +113,7 @@ export default function MoveIn() {
         </fieldset>
         <fieldset>
           <legend>Agreement</legend>
+          <div className="form-grid two">
           <label>
             Move-in date
             <input required type="date" value={start} onChange={(e) => setStart(e.target.value)} />
@@ -119,13 +134,16 @@ export default function MoveIn() {
             Rent due by day of month
             <input required type="number" min="1" max="28" value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
           </label>
+          </div>
           <label>
             Notes
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>
         </fieldset>
-        <p className="muted">Recording the advance payment itself (with a receipt) comes with the payments step.</p>
-        <button disabled={busy}>{busy ? 'Saving…' : 'Move in'}</button>
+        <p className="muted small">After moving in, record the advance from the renter's page to get a receipt.</p>
+        <button className="block" disabled={busy}>
+          <Icon name="doorIn" size={18} /> {busy ? 'Saving…' : 'Move in'}
+        </button>
       </form>
     </div>
   )

@@ -8,7 +8,11 @@ interface AuthState {
   loading: boolean
   error: string | null
   isMaster: boolean
+  /** Master admin, or an admin given full rights: can manage other admins. */
+  isFull: boolean
   retry: () => void
+  /** Show a change to your own profile (e.g. your name) without reloading. */
+  patchProfile: (p: Partial<Profile>) => void
   signOut: () => Promise<void>
 }
 
@@ -89,7 +93,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading,
     error,
     retry: () => setAttempt((n) => n + 1),
+    patchProfile: (p) => setProfile((old) => (old ? { ...old, ...p } : old)),
     isMaster: profile?.role === 'master_admin' && profile.active,
+    isFull: Boolean(profile?.active && (profile.role === 'master_admin' || profile.full_access)),
     signOut: async () => {
       await supabase.auth.signOut()
     },
