@@ -111,3 +111,12 @@ ID proofs, employment proofs, agreements and photos are uploaded on each renter'
 
 Yes. It only lets someone reach the login screen. Every table is protected by row level security, so nothing can be read or
 changed without logging in as an invited admin.
+
+## Android APK signing (upgrades)
+
+APKs must always be signed with the same key so a new one installs over the old one.
+The key (`rentals-release.jks`) and its passwords (`keystore.properties`) are kept
+outside git: copy both into `web/android/` before building. They are git-ignored, never commit them.
+With them present, `web/android/gradlew assembleRelease` makes a signed APK, and the
+version number goes up automatically on every build. APKs from the GitHub Actions
+workflow use a throwaway debug key and will not install over the signed ones.
