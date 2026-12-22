@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon, { type IconName } from '../components/Icon'
 import { Avatar, PageHeader, Section } from '../components/ui'
 import { toast } from '../components/Toaster'
@@ -78,7 +79,7 @@ export default function Settings() {
         <form onSubmit={save} className="card form-grid two">
           {FIELDS.map(([key, label]) => (
             <label key={key}>
-              {label}
+              {t(label)}
               <input
                 value={values[key] ?? ''}
                 onChange={(e) => {
@@ -88,10 +89,10 @@ export default function Settings() {
               />
             </label>
           ))}
-          {error && <p className="error span-2">{error}</p>}
+          {error && <ErrorNote className="span-2">{error}</ErrorNote>}
           <div className="span-2">
             <button>
-              <Icon name="check" size={16} /> {saved ? 'Saved' : 'Save'}
+              <Icon name="check" size={16} /> {t(saved ? 'Saved' : 'Save details')}
             </button>
           </div>
         </form>

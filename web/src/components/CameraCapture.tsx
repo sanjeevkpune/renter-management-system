@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import ErrorNote from './ErrorNote'
+import { plural } from '../lib/format'
 import Icon from './Icon'
 
 /**
@@ -45,9 +47,9 @@ export default function CameraCapture({ onPhoto, onClose }: { onPhoto: (f: File)
   return (
     <div className="camera-overlay" role="dialog" aria-label="Take a photo">
       <div className="camera-box card stack">
-        {error ? <p className="error">{error}</p> : <video ref={video} autoPlay playsInline muted />}
+        {error ? <ErrorNote>{error}</ErrorNote> : <video ref={video} autoPlay playsInline muted />}
         <p className="muted small">
-          {count ? `${count} photo(s) taken. Take another page, or tap Done.` : 'Hold the document flat in good light, then tap Take photo.'}
+          {count ? `${plural(count, 'photo')} taken. Take another page, or tap Done.` : 'Hold the document flat in good light, then tap Take photo.'}
         </p>
         <div className="actions">
           {!error && (

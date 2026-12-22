@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { jsPDF } from 'jspdf'
+import { totalDue } from './dues'
 import { monthName, showDate } from './format'
 import { openExternal, smsLink, whatsAppLink } from './share'
 import { logMessage } from './messages'
@@ -34,6 +35,18 @@ export function billMessage(r: SheetRow, s: Settings): string {
 }
 
 export function reminderMessage(r: SheetRow, s: Settings): string {
+  const earlier = Number(r.earlier_due ?? 0)
+  if (earlier > 0) {
+    const now = totalDue(r) - earlier
+    const total = totalDue(r)
+    return [
+      `Hello ${r.renter_name}, a gentle reminder that ${inrText(total)} is pending for flat ${r.flat_label}, ${r.building_name}:`,
+      `Earlier dues (${(r.earlier_months ?? []).map((m) => monthName(m)).join(', ')}): ${inrText(earlier)}`,
+      ...(now >= 0.5 ? [`${monthName(r.due_date)}: ${inrText(now)}, due by ${showDate(r.due_date)}`] : []),
+      ...payLines(s, total, `Rent dues flat ${r.flat_label}`),
+      'Please ignore if already paid. Thank you.',
+    ].join('\n')
+  }
   const late = r.status === 'overdue'
   return [
     `Hello ${r.renter_name}, ${late ? 'a gentle reminder that' : 'this is a reminder that'} ${inrText(due(r))} for ${monthName(r.due_date)} (flat ${r.flat_label}, ${r.building_name}) ${late ? `was due on ${showDate(r.due_date)}` : `is due by ${showDate(r.due_date)}`}.`,
@@ -122,7 +135,7 @@ function log(r: SheetRow, kind: 'bill' | 'reminder', channel: MessageChannel, bo
   return logMessage({
     renter_id: r.renter_id,
     tenancy_id: r.tenancy_id,
-    bill_id: r.bill_id,
+    bill_id: r.bill_id ?? r.earlier_bill_id ?? null,
     kind,
     channel,
     to_address: channel === 'share' ? null : r.renter_whatsapp,

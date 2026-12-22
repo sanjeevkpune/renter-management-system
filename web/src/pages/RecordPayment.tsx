@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { Avatar, PageHeader, Skeleton } from '../components/ui'
 import { MODE_LABEL, PURPOSE_LABEL, inr, monthName, text, today } from '../lib/format'
 import { loadSettings, supabase, type PaymentMode, type PaymentPurpose } from '../lib/supabase'
 import { paymentQr } from '../lib/upi'
 import { removePhoto, uploadPhoto } from '../lib/photos'
-import { t as tr } from '../lib/prefs'
+import { t as tr, uiMonth } from '../lib/prefs'
 
 interface TenancyInfo {
   id: string
@@ -128,7 +129,7 @@ export default function RecordPayment() {
     else navigate(`/receipts/${data.id}?new=1`, { replace: true })
   }
 
-  if (!t) return error ? <p className="error">{error}</p> : <Skeleton rows={3} />
+  if (!t) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={3} />
 
   return (
     <div className="narrow-page">
@@ -138,29 +139,29 @@ export default function RecordPayment() {
         <div className="grow">
           <strong>{t.renters.full_name}</strong>
           <div className="muted small">
-            {t.flats.buildings.name} · {tr('Flat')} {t.flats.label}
+            {tr('Flat')} {t.flats.label}, {t.flats.buildings.name}
           </div>
         </div>
         {bill && purpose === 'bill' && (
           <div style={{ textAlign: 'right' }}>
-            <div className="muted small">{monthName(bill.billing_month)}</div>
+            <div className="muted small">{uiMonth(bill.billing_month)}</div>
             <strong className="num">{inr(Math.max(Number(bill.balance), 0))}</strong>
-            <div className="muted small">of {inr(bill.total_amount)}</div>
+            <div className="muted small">{tr('of {x}', { x: inr(bill.total_amount) })}</div>
             {Number(bill.credit_applied ?? 0) >= 0.5 && (
               <div className="muted small">{inr(bill.credit_applied)} paid extra earlier</div>
             )}
           </div>
         )}
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <form onSubmit={submit} className="card form-grid">
         <label>
           {tr('For')}
           <select value={purpose} onChange={(e) => setPurpose(e.target.value as PaymentPurpose)}>
-            {billId && <option value="bill">{PURPOSE_LABEL.bill}</option>}
-            <option value="advance">{PURPOSE_LABEL.advance}</option>
-            <option value="advance_refund">{PURPOSE_LABEL.advance_refund}</option>
-            <option value="other">{PURPOSE_LABEL.other}</option>
+            {billId && <option value="bill">{tr(PURPOSE_LABEL.bill)}</option>}
+            <option value="advance">{tr(PURPOSE_LABEL.advance)}</option>
+            <option value="advance_refund">{tr(PURPOSE_LABEL.advance_refund)}</option>
+            <option value="other">{tr(PURPOSE_LABEL.other)}</option>
           </select>
         </label>
         <label>
@@ -180,21 +181,20 @@ export default function RecordPayment() {
           <p className="hint amber">
             <Icon name="alert" size={18} />
             <span>
-              {inr(extra)} more than is due on this bill. If that is right, the extra counts towards the next bill (or is given back at
-              move-out). If it is a typo, fix the amount.
+              {tr('This is {x} more than the bill. If that is right, the extra goes towards the next bill. If not, correct the amount.', { x: inr(extra) })}
             </span>
           </p>
         )}
-        <label>
-          {tr('Paid by')}
-          <div className="tabs" style={{ width: '100%' }}>
+        <div className="field" role="group" aria-label={tr('Paid by')}>
+          <span className="field-label">{tr('Paid by')}</span>
+          <div className="tabs pay-by" style={{ width: '100%' }}>
             {(['upi', 'cash', 'bank_transfer', 'cheque'] as const).map((m) => (
-              <button type="button" key={m} className={mode === m ? 'tab active' : 'tab'} style={{ flex: 1 }} onClick={() => setMode(m)}>
-                {MODE_LABEL[m]}
+              <button type="button" key={m} aria-pressed={mode === m} className={mode === m ? 'tab active' : 'tab'} style={{ flex: '1 0 auto' }} onClick={() => setMode(m)}>
+                {tr(MODE_LABEL[m])}
               </button>
             ))}
           </div>
-        </label>
+        </div>
         <div className="form-grid two">
           <label>
             {tr('Date')}
@@ -216,7 +216,7 @@ export default function RecordPayment() {
             <Icon name="upload" size={18} />
             <span className="grow">
               {proof ? proof.name : tr('Add payment screenshot (optional)')}
-              <small className="muted"> · {tr('the renter’s UPI or bank screenshot, kept as proof')}</small>
+              <small className="muted">, {tr('the renter’s UPI or bank screenshot, kept as proof')}</small>
             </span>
             <input type="file" accept="image/*" hidden onChange={(e) => setProof(e.target.files?.[0] ?? null)} />
           </label>
@@ -225,8 +225,8 @@ export default function RecordPayment() {
           <div className="qr">
             <img src={qr} alt="UPI QR code" width={200} height={200} />
             <span className="muted small">
-              Renter can scan to pay {inr(Number(amount))}
-              {upiId ? ` to ${upiId}` : ''}. Save after the money arrives: the receipt is made at once, ready to send on WhatsApp.
+              {tr('The renter can scan this to pay {x}.', { x: inr(Number(amount)) })} {upiId ? `(${upiId}) ` : ''}
+              {tr('Save only after the money reaches you.')}
             </span>
           </div>
         )}

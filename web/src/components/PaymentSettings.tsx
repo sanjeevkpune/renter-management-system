@@ -200,10 +200,10 @@ export function AutoMessageSettings() {
     <Section title="Reminders and receipts">
       <div className="card stack">
         <div className="tabs" style={{ width: 'fit-content' }}>
-          <button className={!auto ? 'tab active' : 'tab'} onClick={() => setMode('manual')}>
+          <button aria-pressed={!auto} className={!auto ? 'tab active' : 'tab'} onClick={() => setMode('manual')}>
             One-tap WhatsApp (free)
           </button>
-          <button className={auto ? 'tab active' : 'tab'} onClick={() => setMode('automatic')}>
+          <button aria-pressed={auto} className={auto ? 'tab active' : 'tab'} onClick={() => setMode('automatic')}>
             Automatic WhatsApp
           </button>
         </div>
@@ -242,7 +242,7 @@ export function AutoMessageSettings() {
             ))}
           </select>
         </label>
-        <details>
+        <details className="plain">
           <summary className="small" style={{ cursor: 'pointer', fontWeight: 600 }}>
             Also send by email automatically (optional)
           </summary>

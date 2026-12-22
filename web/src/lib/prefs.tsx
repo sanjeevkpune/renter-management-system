@@ -63,3 +63,10 @@ export const uiLocale = () => (current === 'hi' ? 'hi-IN' : 'en-IN')
 /** "2026-12-01" -> "December 2026" / "दिसंबर 2026" */
 export const uiMonth = (d: string | null | undefined) =>
   d ? new Date(d.slice(0, 7) + '-01T00:00:00').toLocaleDateString(uiLocale(), { month: 'long', year: 'numeric' }) : ''
+
+/** Counted text: `one` for exactly 1, `many` otherwise. Both take {n}. */
+export const tn = (n: number, one: string, many: string, vars?: Record<string, string | number>) => t(n === 1 ? one : many, { n, ...vars })
+
+/** "2026-12-05" -> "5 Dec 2026", in the screen's language. */
+export const uiDate = (d: string | null | undefined) =>
+  d ? new Date(d.slice(0, 10) + 'T00:00:00').toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) : ''

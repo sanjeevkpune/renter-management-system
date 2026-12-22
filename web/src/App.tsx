@@ -5,7 +5,9 @@ import { scheduleMonthlyCheck } from './lib/notify'
 import { isConfigured } from './lib/supabase'
 import { PrefsProvider, t, uiLocale } from './lib/prefs'
 import { useTrackHistory } from './lib/backnav'
+import ErrorNote from './components/ErrorNote'
 import Icon, { type IconName } from './components/Icon'
+import Mark from './components/Mark'
 import Toaster from './components/Toaster'
 import { Avatar } from './components/ui'
 import Admins from './pages/Admins'
@@ -59,15 +61,18 @@ function Shell() {
   if (loading)
     return (
       <div className="center-page">
-        <div className="spinner" />
+        <div className="stack" style={{ justifyItems: 'center' }} role="status">
+          <Mark size={64} />
+          <span className="muted">{t('Opening your rentals…')}</span>
+        </div>
       </div>
     )
   if (error) {
     return (
       <div className="center-page">
         <div className="card narrow stack">
-          <h1>Something went wrong</h1>
-          <p className="error">{error}</p>
+          <h1>Could not open your rentals</h1>
+          <ErrorNote>{error}</ErrorNote>
           <div className="actions">
             <button onClick={retry}>Try again</button>
             <button className="secondary" onClick={signOut}>
@@ -83,7 +88,8 @@ function Shell() {
     return (
       <div className="center-page">
         <div className="card narrow stack">
-          <p>Your account does not have access. Ask the master admin.</p>
+          <h1>No access yet</h1>
+          <p>This login is not on the list of admins, or has been blocked. Ask the master admin to add you, then log in again.</p>
           <button onClick={signOut}>Log out</button>
         </div>
       </div>
@@ -92,22 +98,23 @@ function Shell() {
   const name = profile.full_name || profile.email
   return (
     <div className="app">
+      <a className="skip" href="#content" onClick={(e) => { e.preventDefault(); document.getElementById('content')?.focus() }}>
+        {t('Skip to the page')}
+      </a>
       <aside className="sidebar">
         <Link to="/" className="brand">
-          <span className="brand-mark">
-            <Icon name="building" />
-          </span>
+          <Mark />
           <span>
             Rentals<small>{t('Property manager')}</small>
           </span>
         </Link>
-        <nav>
+        <nav aria-label={t('Menu')}>
           {NAV.map(([to, label, icon]) => (
             <NavLink key={to} to={to} end={to === '/'}>
               <Icon name={icon} /> {t(label)}
             </NavLink>
           ))}
-          <span className="nav-label">{t('Settings')}</span>
+          <span className="nav-label" aria-hidden="true" />
           <NavLink to="/admins">
             <Icon name="shield" /> {t('Admins')}
           </NavLink>
@@ -121,23 +128,21 @@ function Shell() {
             <strong className="ellipsis">{name}</strong>
             <span className="muted small">{t(profile.role === 'master_admin' ? 'Master admin' : 'Admin')}</span>
           </div>
-          <button className="link icon-btn" title={t('Log out')} onClick={signOut}>
+          <button className="link icon-btn" title={t('Log out')} aria-label={t('Log out')} onClick={signOut}>
             <Icon name="logout" size={18} />
           </button>
         </div>
       </aside>
       <header className="mobile-top">
         <Link to="/" className="brand">
-          <span className="brand-mark">
-            <Icon name="building" size={18} />
-          </span>
+          <Mark size={34} />
           Rentals
         </Link>
-        <Link to="/settings" aria-label="Settings">
+        <Link to="/settings" aria-label={t('Settings')} style={{ padding: 5, margin: -5 }}>
           <Avatar name={name} size={34} />
         </Link>
       </header>
-      <nav className="bottom-nav">
+      <nav className="bottom-nav" aria-label={t('Menu')}>
         {MOBILE_NAV.map(([to, label, icon]) => (
           <NavLink key={to} to={to} end={to === '/'}>
             <span className="pill">
@@ -154,7 +159,7 @@ function Shell() {
             {new Date().toLocaleDateString(uiLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
           </span>
         </div>
-      <main>
+      <main id="content" tabIndex={-1} style={{ outline: 'none' }}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/bills" element={<Bills />} />

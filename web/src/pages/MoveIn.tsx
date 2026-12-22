@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { previousPage } from '../lib/backnav'
 import { useNavigate, useParams } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { PageHeader, Skeleton } from '../components/ui'
 import { MOBILE_ERROR, cleanMobile, num, text, today } from '../lib/format'
@@ -67,16 +68,16 @@ export default function MoveIn() {
     else navigate(`/buildings/${flat!.building_id}`, { replace: true })
   }
 
-  if (!flat) return error ? <p className="error">{error}</p> : <Skeleton rows={3} />
+  if (!flat) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={3} />
 
   return (
     <div className="narrow-page">
       <PageHeader
         back={{ to: `/buildings/${flat.building_id}`, label: flat.building_name }}
         title={`Move in to flat ${flat.label}`}
-        subtitle={`${flat.building_name} · add the renter and agreement`}
+        subtitle={`Add the renter and the agreement for this flat in ${flat.building_name}`}
       />
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <form onSubmit={submit}>
         <fieldset>
           <legend>Renter</legend>

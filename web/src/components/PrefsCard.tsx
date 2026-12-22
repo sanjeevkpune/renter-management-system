@@ -9,17 +9,17 @@ export default function PrefsCard() {
       <div>
         <p className="muted small">{t('Saved on this phone or computer only, so each family member can choose their own.')}</p>
       </div>
-      <label>
-        {t('Language')}
+      <div className="field" role="group" aria-label={t('Language')}>
+        <span className="field-label">{t('Language')}</span>
         <div className="tabs" style={{ width: '100%' }}>
-          <button type="button" className={lang === 'en' ? 'tab active' : 'tab'} style={{ flex: 1 }} onClick={() => setLang('en')}>
+          <button type="button" aria-pressed={lang === 'en'} className={lang === 'en' ? 'tab active' : 'tab'} style={{ flex: 1 }} onClick={() => setLang('en')}>
             English
           </button>
-          <button type="button" className={lang === 'hi' ? 'tab active' : 'tab'} style={{ flex: 1 }} onClick={() => setLang('hi')}>
+          <button type="button" aria-pressed={lang === 'hi'} className={lang === 'hi' ? 'tab active' : 'tab'} style={{ flex: 1 }} onClick={() => setLang('hi')}>
             हिंदी
           </button>
         </div>
-      </label>
+      </div>
       <label className={simple ? 'toggle on' : 'toggle'} style={{ alignSelf: 'flex-start' }}>
         <input type="checkbox" checked={simple} onChange={(e) => setSimple(e.target.checked)} />
         <Icon name={simple ? 'check' : 'grid'} size={16} />

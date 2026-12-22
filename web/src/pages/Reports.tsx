@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { EmptyState, PageHeader, Progress, Section } from '../components/ui'
 import { EXPENSE_LABEL, financialYear, inr, today, yearRange } from '../lib/format'
@@ -122,6 +123,7 @@ export default function Reports() {
       </PageHeader>
       <div className="inline-controls" style={{ marginBottom: 16 }}>
         <select
+          aria-label="Type of year"
           className="compact"
           value={kind}
           onChange={(e) => {
@@ -133,14 +135,14 @@ export default function Reports() {
           <option value="fy">Financial year (Apr–Mar)</option>
           <option value="cy">Calendar year (Jan–Dec)</option>
         </select>
-        <select className="compact" value={year} onChange={(e) => setYear(e.target.value)}>
+        <select aria-label="Year" className="compact" value={year} onChange={(e) => setYear(e.target.value)}>
           {years.map((y) => (
             <option key={y} value={y}>
               {kind === 'fy' ? `FY ${y}` : y}
             </option>
           ))}
         </select>
-        <select className="compact" value={building} onChange={(e) => setBuilding(e.target.value)}>
+        <select aria-label="Building" className="compact" value={building} onChange={(e) => setBuilding(e.target.value)}>
           <option value="">All buildings</option>
           {buildings.map(([id, name]) => (
             <option key={id} value={id}>
@@ -149,10 +151,10 @@ export default function Reports() {
           ))}
         </select>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
 
       <section className="hero">
-        <div className="eyebrow">Net profit · {kind === 'fy' ? `FY ${year}` : year}</div>
+        <div className="eyebrow">Net profit, {kind === 'fy' ? `FY ${year}` : year}</div>
         <div className="hero-figures" style={{ marginTop: 6 }}>
           <div className="big num">{inr(sum(shown))}</div>
           <div className="hero-split">
@@ -180,18 +182,18 @@ export default function Reports() {
         action={
           <span className="legend">
             <span>
-              <i style={{ background: '#6366f1' }} />
+              <i style={{ background: 'var(--brand)' }} />
               In
             </span>
             <span>
-              <i style={{ background: '#f43f5e' }} />
+              <i style={{ background: '#c9705f' }} />
               Out
             </span>
           </span>
         }
       >
         <div className="card">
-          <div className="bars">
+          <div className="bars" role="img" aria-label="Money in and out for each month. The table below has the figures.">
             {monthly.map((v) => (
               <div className="bar-col" key={v.m} title={`${monthShort(v.m)}: in ${inr(v.r + v.o)}, out ${inr(v.x)}`}>
                 <div className="bar-stack">
@@ -242,7 +244,7 @@ export default function Reports() {
 
       {!building && buildings.length > 0 && (
         <Section title="By building">
-          <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+          <div className="stats cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
             {buildings.map(([id, name]) => {
               const b = entries.filter((e) => e.building_id === id)
               return (
@@ -277,7 +279,7 @@ export default function Reports() {
 
       <Section title="Expenses by type">
         {cats.length === 0 ? (
-          <EmptyState icon="wallet" title="No expenses in this period" />
+          <EmptyState icon="wallet" title="No expenses in this period">Repairs, taxes and bills you add under Expenses are totalled here.</EmptyState>
         ) : (
           <div className="card cat-bars">
             {cats.map(([c, v]) => (

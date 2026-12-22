@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { Avatar, PageHeader, Section } from '../components/ui'
 import { useAuth } from '../lib/auth'
@@ -59,7 +60,7 @@ export default function Admins() {
   return (
     <div className="narrow-page" style={{ maxWidth: 820 }}>
       <PageHeader title="Admins" subtitle="Family members who can use the app" />
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <div className="card list-card">
         {profiles.map((p) => (
           <div className="list-row wrap" key={p.id}>
@@ -69,7 +70,7 @@ export default function Admins() {
               <div className="sub ellipsis">{p.email}</div>
             </div>
             <span className={`badge ${p.role === 'master_admin' ? 'brand' : p.full_access ? 'blue' : ''} plain`}>
-              {p.role === 'admin' && p.full_access ? 'Admin · full rights' : ROLE_LABEL[p.role]}
+              {p.role === 'admin' && p.full_access ? 'Admin, full rights' : ROLE_LABEL[p.role]}
             </span>
             <span className={`badge ${p.active ? 'green' : 'red'}`}>{p.active ? 'Active' : 'Blocked'}</span>
             {isFull && p.id !== me?.id && p.role !== 'master_admin' && (
@@ -87,6 +88,7 @@ export default function Admins() {
                 <button
                   className="danger-soft sm"
                   onClick={() =>
+                    window.confirm(`Remove ${p.full_name || p.email}? They will not be able to log in until you invite them again.`) &&
                     run(
                       supabase
                         .from('admin_invites')

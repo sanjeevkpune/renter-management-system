@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { PageHeader, Skeleton } from '../components/ui'
 import { toast } from '../components/Toaster'
@@ -68,7 +69,7 @@ export default function Receipt() {
     loadSettings().then(setSettings)
   }, [id, reload])
 
-  if (!r) return error ? <p className="error">{error}</p> : <Skeleton rows={3} />
+  if (!r) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={3} />
 
   const share = async () => {
     try {
@@ -128,10 +129,9 @@ export default function Receipt() {
       )}
       <div className="card receipt">
         <div className="receipt-head">
-          <div className="check">
-            <Icon name="check" size={26} />
-          </div>
-          <h2>{receiptTitle(r)}</h2>
+          <h2>
+            <Icon name="check" size={20} /> {receiptTitle(r)}
+          </h2>
           <p className="big num">{inr(r.amount)}</p>
           <p className="words">{rupeesInWords(Number(r.amount))}</p>
           <div className="receipt-no">
@@ -152,13 +152,13 @@ export default function Receipt() {
             <dt>{t('Mode')}</dt>
             <dd>
               {MODE_LABEL[r.mode]}
-              {r.reference ? ` · ${r.reference}` : ''}
+              {r.reference ? `, ${r.reference}` : ''}
             </dd>
             {r.purpose === 'bill' && (
               <>
                 <dt>{t('Bill')}</dt>
                 <dd>
-                  {inr(r.bill_total)} · paid so far {inr(r.bill_paid)}
+                  {inr(r.bill_total)}, paid so far {inr(r.bill_paid)}
                 </dd>
               </>
             )}
@@ -171,7 +171,7 @@ export default function Receipt() {
           </dl>
         </div>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <div className="actions stack">
         <button className="whatsapp" onClick={share}>
           <Icon name="share" size={18} /> {t('Send receipt (WhatsApp)')}
@@ -223,9 +223,9 @@ export default function Receipt() {
                   {m.auto ? ' (automatic)' : ''}
                 </div>
                 <div className="sub">
-                  {m.to_address ? `${m.to_address} · ` : ''}
+                  {m.to_address ? `${m.to_address}, ` : ''}
                   {when(m.sent_at ?? m.created_at)}
-                  {m.error ? ` · ${m.error}` : ''}
+                  {m.error ? `, ${m.error}` : ''}
                 </div>
               </div>
               <span className={`badge ${m.status === 'sent' ? 'green' : m.status === 'failed' ? 'red' : m.status === 'skipped' ? '' : 'amber'}`}>
@@ -239,7 +239,7 @@ export default function Receipt() {
         <p className="hint" style={{ marginTop: 14 }}>
           <Icon name="sparkle" size={18} />
           <span>
-            Tip: add your name, address and UPI ID in <Link to="/settings">Settings</Link> so they print on receipts.
+            Add your name, address and UPI ID in <Link to="/settings">Settings</Link> so they print on receipts.
           </span>
         </p>
       )}
@@ -282,16 +282,16 @@ function FixPayment({ r, onDone }: { r: ReceiptDetails; onDone: (changed: boolea
           <input required type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
         </label>
       </div>
-      <label>
-        {t('Paid by')}
-        <div className="tabs" style={{ width: '100%' }}>
+      <div className="field" role="group" aria-label={t('Paid by')}>
+        <span className="field-label">{t('Paid by')}</span>
+        <div className="tabs pay-by" style={{ width: '100%' }}>
           {(['upi', 'cash', 'bank_transfer', 'cheque'] as const).map((m) => (
-            <button type="button" key={m} className={mode === m ? 'tab active' : 'tab'} style={{ flex: 1 }} onClick={() => setMode(m)}>
-              {MODE_LABEL[m]}
+            <button type="button" key={m} aria-pressed={mode === m} className={mode === m ? 'tab active' : 'tab'} style={{ flex: '1 0 auto' }} onClick={() => setMode(m)}>
+              {t(MODE_LABEL[m])}
             </button>
           ))}
         </div>
-      </label>
+      </div>
       <div className="form-grid two">
         <label>
           {t('Transaction / cheque no. (optional)')}
@@ -303,7 +303,7 @@ function FixPayment({ r, onDone }: { r: ReceiptDetails; onDone: (changed: boolea
         </label>
       </div>
       <p className="muted small">The receipt number stays the same. If the date moves to another financial year, the number is not changed.</p>
-      {error && <p className="error small">{error}</p>}
+      {error && <ErrorNote className="small">{error}</ErrorNote>}
       <div className="actions">
         <button disabled={busy}>
           <Icon name="check" size={16} /> {busy ? t('Saving…') : t('Save correction')}

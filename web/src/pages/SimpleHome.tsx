@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon, { type IconName } from '../components/Icon'
-import { Avatar, Skeleton } from '../components/ui'
+import { Skeleton } from '../components/ui'
 import { toast } from '../components/Toaster'
 import { sendReminder } from '../lib/bill'
+import { billToPay, isLate, owes, totalDue, withEarlierDues } from '../lib/dues'
 import { BILL_STATUS_LABEL, inr, today } from '../lib/format'
-import { t, uiMonth, usePrefs } from '../lib/prefs'
+import { t, tn, uiMonth, usePrefs } from '../lib/prefs'
 import { loadSettings, supabase, type Settings, type SheetRow } from '../lib/supabase'
 
 /**
@@ -20,9 +22,16 @@ export default function SimpleHome() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    supabase.rpc('month_sheet', { p_month: `${month}-01` }).then(({ data, error }) => {
-      setRows((data as SheetRow[]) ?? [])
-      setError(error?.message ?? null)
+    supabase.rpc('month_sheet', { p_month: `${month}-01` }).then(async ({ data, error }) => {
+      let sheet = (data as SheetRow[]) ?? []
+      let problem = error?.message ?? null
+      try {
+        sheet = await withEarlierDues(sheet, month)
+      } catch (e) {
+        problem ??= (e as Error).message
+      }
+      setRows(sheet)
+      setError(problem)
     })
     loadSettings().then(setSettings)
   }, [month])
@@ -30,7 +39,7 @@ export default function SimpleHome() {
   const sheet = rows ?? []
   const billed = sheet.reduce((s, r) => s + Number(r.total_amount ?? 0), 0)
   const collected = sheet.reduce((s, r) => s + Number(r.paid_amount ?? 0), 0)
-  const unpaid = sheet.filter((r) => r.bill_id && r.status !== 'paid')
+  const unpaid = sheet.filter(owes)
   const missing = sheet.filter((r) => !r.bill_id).length
 
   async function remind(r: SheetRow) {
@@ -54,7 +63,7 @@ export default function SimpleHome() {
       <section className="hero">
         <div className="row-between wrap">
           <h1>{uiMonth(month)}</h1>
-          <button className="glass chip" onClick={() => setLang(lang === 'hi' ? 'en' : 'hi')}>
+          <button className="on-night" lang={lang === 'hi' ? 'en' : 'hi'} onClick={() => setLang(lang === 'hi' ? 'en' : 'hi')}>
             {lang === 'hi' ? 'English' : 'हिंदी'}
           </button>
         </div>
@@ -64,7 +73,7 @@ export default function SimpleHome() {
         <div className="label">{t('collected of {total}', { total: inr(Math.round(billed)) })}</div>
       </section>
 
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
 
       <div className="big-tiles">
         {tiles.map(([to, label, icon, tone]) => (
@@ -79,7 +88,7 @@ export default function SimpleHome() {
 
       {missing > 0 && (
         <Link to="/bills?readings=1" className="hint amber" style={{ textDecoration: 'none' }}>
-          <Icon name="zap" size={22} /> {t('{n} flat(s) still need this month’s meter reading. Tap to enter.', { n: missing })}
+          <Icon name="zap" size={22} /> {tn(missing, '1 flat still needs this month’s meter reading. Tap to enter.', '{n} flats still need this month’s meter reading. Tap to enter.')}
         </Link>
       )}
 
@@ -87,32 +96,34 @@ export default function SimpleHome() {
         <h2>{t('Still to collect')}</h2>
         {rows == null ? (
           <Skeleton rows={3} />
+        ) : error ? null : sheet.length === 0 ? (
+          <p className="hint">
+            <Icon name="users" size={22} /> {t('Move a renter into a flat to start billing.')}
+          </p>
         ) : unpaid.length === 0 ? (
           <p className="hint">
-            <Icon name="check" size={22} /> {missing ? t('No unpaid bills yet') : t('Everyone has paid 🎉')}
+            <Icon name="check" size={22} /> {missing ? t('No unpaid bills yet') : t('Everyone has paid')}
           </p>
         ) : (
-          unpaid.map((r) => (
+          unpaid.map((r) => ({ r, status: isLate(r) ? 'overdue' as const : r.status })).map(({ r, status }) => (
             <div key={r.tenancy_id} className="card simple-row">
-              <div className="row">
-                <Avatar name={r.renter_name} size={52} />
+              <div className="row" style={{ alignItems: 'flex-start' }}>
                 <div className="grow">
-                  <strong className="ellipsis" style={{ display: 'block' }}>
-                    {r.renter_name}
-                  </strong>
+                  <strong style={{ display: 'block', fontSize: '1.15rem', lineHeight: 1.3 }}>{r.renter_name}</strong>
                   <span className="muted">
-                    {r.building_name} · {t('Flat')} {r.flat_label}
+                    {t('Flat')} {r.flat_label}, {r.building_name}
+                    {r.earlier_due ? <><br />{t('{x} from earlier months', { x: inr(r.earlier_due) })}</> : null}
                   </span>
                 </div>
-                <div style={{ textAlign: 'right' }}>
+                <div style={{ display: 'grid', justifyItems: 'end', gap: 4, flex: 'none' }}>
                   <strong className="num" style={{ fontSize: '1.3rem' }}>
-                    {inr(r.balance)}
+                    {inr(totalDue(r))}
                   </strong>
-                  {r.status && <div className={`badge status-${r.status}`}>{t(BILL_STATUS_LABEL[r.status])}</div>}
+                  {status && <div className={`badge status-${status}`}>{t(BILL_STATUS_LABEL[status])}</div>}
                 </div>
               </div>
               <div className="simple-actions">
-                <Link className="button" to={`/payments/new?tenancy=${r.tenancy_id}&bill=${r.bill_id}`}>
+                <Link className="button" to={`/payments/new?tenancy=${r.tenancy_id}&bill=${billToPay(r)}`}>
                   <Icon name="check" size={22} /> {t('Got payment')}
                 </Link>
                 <button className="whatsapp" onClick={() => remind(r)}>

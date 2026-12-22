@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { Avatar, EmptyState, PageHeader, Section, Skeleton } from '../components/ui'
 import { toast } from '../components/Toaster'
@@ -81,7 +82,7 @@ export default function RenterDetail() {
     if (!error) toast('Details saved')
   }
 
-  if (!renter) return error ? <p className="error">{error}</p> : <Skeleton rows={4} />
+  if (!renter) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={4} />
 
   const field = (key: string, label: string, type = 'text') => (
     <label>
@@ -112,9 +113,9 @@ export default function RenterDetail() {
             <h1 className="ellipsis">{renter.full_name}</h1>
             <div className="eyebrow">
               {now
-                ? `${now.flats.buildings.name} · Flat ${now.flats.label} · ${now.start_date > today() ? 'moves in on' : 'since'} ${showDate(now.start_date)}`
+                ? `Flat ${now.flats.label}, ${now.flats.buildings.name}, ${now.start_date > today() ? 'moves in on' : 'since'} ${showDate(now.start_date)}`
                 : tenancies[0]?.end_date
-                  ? `Moved out of ${tenancies[0].flats.buildings.name} · Flat ${tenancies[0].flats.label} on ${showDate(tenancies[0].end_date)}`
+                  ? `Moved out of flat ${tenancies[0].flats.label}, ${tenancies[0].flats.buildings.name} on ${showDate(tenancies[0].end_date)}`
                   : 'Not living in a flat now'}
             </div>
           </div>
@@ -122,36 +123,36 @@ export default function RenterDetail() {
         <div className="hero-split" style={{ marginTop: 18 }}>
           {now && (
             <div>
-              <span className="label small" style={{ opacity: 0.8 }}>Rent</span>
+              <span className="label">Rent</span>
               <strong className="num">{inr(now.monthly_rent)}</strong>
             </div>
           )}
           {now && (
             <div>
-              <span className="label small" style={{ opacity: 0.8 }}>Advance</span>
+              <span className="label">Advance</span>
               <strong className="num">{inr(now.advance_amount)}</strong>
             </div>
           )}
           <div>
-            <span className="label small" style={{ opacity: 0.8 }}>Paid to date</span>
+            <span className="label">Paid to date</span>
             <strong className="num">{inr(totalPaid)}</strong>
           </div>
           {credit >= 0.5 && (
             <div>
-              <span className="label small" style={{ opacity: 0.8 }}>Paid extra (goes to next bill)</span>
+              <span className="label">Paid extra (goes to next bill)</span>
               <strong className="num">{inr(credit)}</strong>
             </div>
           )}
         </div>
         {now && (
           <div style={{ marginTop: 16 }}>
-            <Link className="button glass" style={{ background: 'rgba(255,255,255,0.18)' }} to={`/payments/new?tenancy=${now.id}`}>
+            <Link className="button on-night" to={`/payments/new?tenancy=${now.id}`}>
               <Icon name="plus" size={16} /> Record advance / other payment
             </Link>
           </div>
         )}
       </section>
-      {error && <p className="error" style={{ marginTop: 12 }}>{error}</p>}
+      {error && <div style={{ marginTop: 12 }}><ErrorNote>{error}</ErrorNote></div>}
 
       {!now && settlements.length > 0 && (
         <Section title="Settlement">
@@ -173,7 +174,7 @@ export default function RenterDetail() {
 
       <Section title={now ? 'Payments' : 'Payment and settlement history'}>
         {payments.length === 0 ? (
-          <EmptyState icon="receipt" title="No payments yet" />
+          <EmptyState icon="receipt" title="No payments yet">Payments you record for this renter are listed here with their receipts.</EmptyState>
         ) : (
           <div className="card list-card">
             {payments.map((p) => (
@@ -184,7 +185,7 @@ export default function RenterDetail() {
                 <div className="grow">
                   <div className="title">{p.purpose === 'bill' ? monthName(p.billing_month) : PURPOSE_LABEL[p.purpose]}</div>
                   <div className="sub">
-                    {showDate(p.paid_on)} · {MODE_LABEL[p.mode]} · {p.receipt_no}
+                    {showDate(p.paid_on)}, {MODE_LABEL[p.mode]}, {p.receipt_no}
                   </div>
                 </div>
                 <div className="end">

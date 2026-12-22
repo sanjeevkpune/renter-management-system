@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { Avatar, PageHeader, Skeleton } from '../components/ui'
 import { toast } from '../components/Toaster'
@@ -129,7 +130,7 @@ export default function MoveOut() {
     }
   }
 
-  if (!t) return error ? <p className="error">{error}</p> : <Skeleton rows={3} />
+  if (!t) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={3} />
 
   return (
     <div className="narrow-page">
@@ -139,11 +140,11 @@ export default function MoveOut() {
         <div className="grow">
           <strong>{t.renters.full_name}</strong>
           <div className="muted small">
-            Flat {t.flats.label} · since {showDate(t.start_date)} · rent {inr(t.monthly_rent)} · advance {inr(t.advance_amount)}
+            Flat {t.flats.label}, since {showDate(t.start_date)}, rent {inr(t.monthly_rent)}, advance {inr(t.advance_amount)}
           </div>
         </div>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <form onSubmit={submit} className="card form-grid">
         <label>
           Move-out date

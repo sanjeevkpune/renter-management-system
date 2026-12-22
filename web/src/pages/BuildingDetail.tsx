@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { Avatar, EmptyState, PageHeader, Section, Skeleton, StatCard } from '../components/ui'
 import { BUILDING_STATUS_LABEL, FLAT_STATUS_LABEL, inr, showDate, text, today } from '../lib/format'
@@ -36,7 +37,7 @@ export default function BuildingDetail() {
     return !error
   }
 
-  if (!building) return error ? <p className="error">{error}</p> : <Skeleton rows={4} />
+  if (!building) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={4} />
 
   const current = rates.find((r) => r.effective_from <= today())
 
@@ -50,7 +51,7 @@ export default function BuildingDetail() {
       {editing ? (
         <>
           <PageHeader title={`Edit ${building.name}`} back={{ to: '/buildings', label: 'Buildings' }} />
-          {error && <p className="error">{error}</p>}
+          {error && <ErrorNote>{error}</ErrorNote>}
           <EditBuilding
             building={building}
             onSave={async (patch) => (await run(supabase.from('buildings').update(patch).eq('id', building.id))) && setEditing(false)}
@@ -69,7 +70,7 @@ export default function BuildingDetail() {
             subtitle={
               <>
                 {building.address}
-                {building.sold_on && <> · Sold on {showDate(building.sold_on)}</>}
+                {building.sold_on && <>, Sold on {showDate(building.sold_on)}</>}
               </>
             }
           >
@@ -77,19 +78,19 @@ export default function BuildingDetail() {
               <Icon name="edit" size={16} /> Edit
             </button>
           </PageHeader>
-          {error && <p className="error">{error}</p>}
+          {error && <ErrorNote>{error}</ErrorNote>}
         </>
       )}
 
       <div className="stats">
         <StatCard icon="building" tone="brand" label="Flats let" value={`${letCount}/${lettable}`} />
         <StatCard icon="rupee" tone="green" label="Monthly rent" value={inr(rentRoll)} />
-        <StatCard icon="zap" tone="amber" label="Per unit" value={current ? inr(current.rate_per_unit) : '–'} />
+        <StatCard icon="zap" tone="amber" label="Electricity per unit" value={current ? inr(current.rate_per_unit) : '–'} />
       </div>
 
       <Section title="Flats">
         {flats.length === 0 ? (
-          <EmptyState icon="building" title="No flats yet">Add the first one below.</EmptyState>
+          <EmptyState icon="building" title="No flats yet">Add each flat below, then tap Move in to put a renter in it.</EmptyState>
         ) : (
           <div className="flat-grid">
             {flats.map((f) => (
@@ -114,7 +115,7 @@ export default function BuildingDetail() {
                 <div className="muted small">since {showDate(current.effective_from)}</div>
               </div>
             ) : (
-              <span className="muted">No rate set yet.</span>
+              <span className="muted">No rate set yet. Bills need it to work out the electricity charge.</span>
             )}
           </div>
           <AddRate
@@ -147,6 +148,7 @@ function FlatRow({ flat, onChange }: { flat: FlatOverview; onChange: (patch: Par
       <div className="flat-head">
         {editing ? (
           <input
+            aria-label="Flat number or name"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             onBlur={async () => {
@@ -156,7 +158,7 @@ function FlatRow({ flat, onChange }: { flat: FlatOverview; onChange: (patch: Par
             autoFocus
           />
         ) : (
-          <button className="flat-no" title="Rename" onClick={() => setEditing(true)}>
+          <button className="flat-no" title="Rename this flat" aria-label={`Flat ${flat.label}. Rename`} onClick={() => setEditing(true)}>
             {flat.label}
           </button>
         )}
@@ -176,7 +178,7 @@ function FlatRow({ flat, onChange }: { flat: FlatOverview; onChange: (patch: Par
               </div>
             </>
           ) : (
-            <select className="compact" value={flat.status === 'let' ? 'vacant' : flat.status} onChange={(e) => onChange({ status: e.target.value as FlatStatus })}>
+            <select aria-label={`Status of flat ${flat.label}`} className="compact" value={flat.status === 'let' ? 'vacant' : flat.status} onChange={(e) => onChange({ status: e.target.value as FlatStatus })}>
               <option value="vacant">{FLAT_STATUS_LABEL.vacant}</option>
               <option value="owner_occupied">{FLAT_STATUS_LABEL.owner_occupied}</option>
               <option value="inactive">{FLAT_STATUS_LABEL.inactive}</option>
@@ -222,8 +224,8 @@ function AddFlat({ onAdd }: { onAdd: (label: string, floor: string | null) => Pr
   }
   return (
     <form className="inline" onSubmit={submit}>
-      <input required placeholder="New flat number / name" value={label} onChange={(e) => setLabel(e.target.value)} />
-      <input placeholder="Floor (optional)" value={floor} onChange={(e) => setFloor(e.target.value)} />
+      <input required aria-label="New flat number or name" placeholder="New flat number or name" value={label} onChange={(e) => setLabel(e.target.value)} />
+      <input aria-label="Floor (optional)" placeholder="Floor (optional)" value={floor} onChange={(e) => setFloor(e.target.value)} />
       <button>
         <Icon name="plus" size={16} /> Add flat
       </button>
@@ -240,7 +242,7 @@ function AddRate({ onAdd }: { onAdd: (rate: number, from: string) => Promise<boo
   }
   return (
     <form className="inline" onSubmit={submit}>
-      <input required type="number" step="0.01" min="0" placeholder="₹ per unit" value={rate} onChange={(e) => setRate(e.target.value)} />
+      <input required type="number" step="0.01" min="0" aria-label="New rate, rupees per unit" placeholder="₹ per unit" value={rate} onChange={(e) => setRate(e.target.value)} />
       <label className="inline-label">
         from
         <input required type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -300,7 +302,7 @@ function EditBuilding({
       </label>
       <p className="muted small">A sold building keeps all its history for reports.</p>
       <div className="actions">
-        <button>Save</button>
+        <button>Save building</button>
         <button type="button" className="secondary" onClick={onCancel}>
           Cancel
         </button>

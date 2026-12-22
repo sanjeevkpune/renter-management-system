@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { pageLabel, previousPage } from '../lib/backnav'
+import { t, uiMonth } from '../lib/prefs'
 import Icon, { type IconName } from './Icon'
 
 /** Page title row with an optional back link, subtitle and actions on the right. */
@@ -62,17 +63,16 @@ export function StatCard({
 }) {
   return (
     <div className={`stat-card tone-${tone}`}>
-      <span className="stat-icon">
-        <Icon name={icon} size={18} />
+      <span className="stat-label">
+        <Icon name={icon} size={16} /> {label}
       </span>
-      <span className="stat-label">{label}</span>
       <strong className="stat-value">{value}</strong>
       {hint && <span className="stat-hint">{hint}</span>}
     </div>
   )
 }
 
-const AVATAR_TONES = ['#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#0ea5e9', '#ef4444', '#14b8a6']
+const AVATAR_TONES = ['#0b5f6e', '#6a4585', '#8c3b5e', '#855000', '#17683a', '#1d5a8a', '#9c3b26', '#4a5a1c']
 
 /** Round initials badge, coloured from the name so each person keeps their colour. */
 export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
@@ -85,7 +85,7 @@ export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
   const hash = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
   const color = AVATAR_TONES[hash % AVATAR_TONES.length]
   return (
-    <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.38, background: `linear-gradient(135deg, ${color}, ${color}cc)` }}>
+    <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.38, background: color }} aria-hidden="true">
       {initials || '?'}
     </span>
   )
@@ -100,38 +100,8 @@ export function Progress({ value, tone = 'brand' }: { value: number; tone?: Tone
   )
 }
 
-/** Circular progress ring, used for the month's collection on Home. */
-export function Ring({ value, size = 132, children }: { value: number; size?: number; children?: ReactNode }) {
-  const pct = Math.max(0, Math.min(100, value))
-  const r = 52
-  const c = 2 * Math.PI * r
-  return (
-    <div className="ring" style={{ width: size, height: size }}>
-      <svg viewBox="0 0 120 120" width={size} height={size}>
-        <defs>
-          <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#a5f3fc" />
-            <stop offset="100%" stopColor="#ffffff" />
-          </linearGradient>
-        </defs>
-        <circle cx="60" cy="60" r={r} className="ring-track" />
-        <circle
-          cx="60"
-          cy="60"
-          r={r}
-          className="ring-bar"
-          stroke="url(#ring-grad)"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - pct / 100)}
-          transform="rotate(-90 60 60)"
-        />
-      </svg>
-      <div className="ring-label">{children}</div>
-    </div>
-  )
-}
-
-export function EmptyState({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {
+/** Says what belongs here, why it is empty and, with `action`, how to start. */
+export function EmptyState({ icon, title, action, children }: { icon: IconName; title: string; action?: ReactNode; children?: ReactNode }) {
   return (
     <div className="empty">
       <span className="empty-icon">
@@ -139,6 +109,7 @@ export function EmptyState({ icon, title, children }: { icon: IconName; title: s
       </span>
       <strong>{title}</strong>
       {children && <p className="muted">{children}</p>}
+      {action}
     </div>
   )
 }
@@ -157,7 +128,7 @@ export function Section({ title, action, children }: { title: ReactNode; action?
 
 export function Skeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="skeleton-list" aria-label="Loading">
+    <div className="skeleton-list" role="status" aria-label={t('Loading')}>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="skeleton" />
       ))}
@@ -169,21 +140,20 @@ export function Skeleton({ rows = 3 }: { rows?: number }) {
 export function MonthSwitcher({ month, onChange }: { month: string; onChange: (m: string) => void }) {
   const shift = (d: number) => {
     const [y, m] = month.split('-').map(Number)
-    const t = new Date(y!, m! - 1 + d, 1)
-    onChange(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`)
+    const to = new Date(y!, m! - 1 + d, 1)
+    onChange(`${to.getFullYear()}-${String(to.getMonth() + 1).padStart(2, '0')}`)
   }
-  const label = new Date(month + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
   return (
     <div className="month-switcher">
-      <button type="button" className="icon-btn" aria-label="Previous month" onClick={() => shift(-1)}>
+      <button type="button" className="icon-btn" aria-label={t('Previous month')} onClick={() => shift(-1)}>
         <Icon name="back" size={18} />
       </button>
       <label className="month-label">
         <Icon name="calendar" size={16} />
-        <span>{label}</span>
-        <input type="month" value={month} onChange={(e) => e.target.value && onChange(e.target.value)} aria-label="Pick a month" />
+        <span>{uiMonth(month)}</span>
+        <input type="month" value={month} onChange={(e) => e.target.value && onChange(e.target.value)} aria-label={t('Pick a month')} />
       </label>
-      <button type="button" className="icon-btn" aria-label="Next month" onClick={() => shift(1)}>
+      <button type="button" className="icon-btn" aria-label={t('Next month')} onClick={() => shift(1)}>
         <Icon name="chevron" size={18} />
       </button>
     </div>
@@ -207,7 +177,7 @@ export function Sparkline({ values, labels, format }: { values: number[]; labels
       <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.35" />
+            <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.22" />
             <stop offset="100%" stopColor="var(--brand)" stopOpacity="0" />
           </linearGradient>
         </defs>

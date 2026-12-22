@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import ErrorNote from './ErrorNote'
 import Icon from './Icon'
 import CameraCapture from './CameraCapture'
 import { toast } from './Toaster'
 import { EmptyState, Section } from './ui'
 import { DOC_ACCEPT, DOC_TYPE_LABEL, DOC_TYPE_SHORT, deleteRenterDoc, docUrl, fileSize, uploadRenterDoc } from '../lib/docs'
 import { CHANNEL_LABEL, KIND_LABEL, STATUS_LABEL, when } from '../lib/messages'
-import { inr, showDate } from '../lib/format'
+import { inr, plural, showDate } from '../lib/format'
 import { loadSettings, supabase, type DocType, type RenterDocument, type RenterMessage, type Settlement } from '../lib/supabase'
 import { sendSettlement, type Deduction } from '../lib/settlement'
 
@@ -114,7 +115,7 @@ export function DocumentsSection({ renterId, docs, onChange }: { renterId: strin
                       <div className="title ellipsis">{f.name}</div>
                       <div className="sub">{fileSize(f.size)}</div>
                     </div>
-                    <button type="button" className="link icon-btn" title="Remove" disabled={busy} onClick={() => setFiles(files.filter((_, j) => j !== i))}>
+                    <button type="button" className="link icon-btn" title="Remove" aria-label={`Remove ${f.name}`} disabled={busy} onClick={() => setFiles(files.filter((_, j) => j !== i))}>
                       <Icon name="x" size={16} />
                     </button>
                   </div>
@@ -152,7 +153,7 @@ export function DocumentsSection({ renterId, docs, onChange }: { renterId: strin
               }}
             />
           </div>
-          {error && <p className="error span-2">{error}</p>}
+          {error && <ErrorNote className="span-2">{error}</ErrorNote>}
           <div className="span-2 actions">
             <button disabled={busy || !files.length}>
               <Icon name="upload" size={16} /> {busy ? 'Uploading…' : files.length > 1 ? `Upload ${files.length} files` : 'Upload'}
@@ -191,17 +192,17 @@ export function DocumentsSection({ renterId, docs, onChange }: { renterId: strin
                   <span className="badge plain brand" style={{ marginRight: 6 }}>
                     {DOC_TYPE_SHORT[d.doc_type]}
                   </span>
-                  {fileSize(d.size_bytes)} · {showDate(d.created_at.slice(0, 10))}
+                  {fileSize(d.size_bytes)}, {showDate(d.created_at.slice(0, 10))}
                 </div>
               </div>
               <div className="actions">
                 <button className="link sm" onClick={() => open(d)}>
                   <Icon name="eye" size={16} /> View
                 </button>
-                <button className="link sm" onClick={() => open(d, true)} aria-label="Download">
+                <button className="link sm" onClick={() => open(d, true)} aria-label={`Download ${d.title || d.file_name}`}>
                   <Icon name="download" size={16} />
                 </button>
-                <button className="link sm" onClick={() => remove(d)} aria-label="Delete">
+                <button className="link sm" onClick={() => remove(d)} aria-label={`Delete ${d.title || d.file_name}`}>
                   <Icon name="trash" size={16} />
                 </button>
               </div>
@@ -236,7 +237,7 @@ export function MessagesSection({ messages, limit = 8 }: { messages: RenterMessa
       ) : (
         <div className="card list-card">
           {shown.map((m) => (
-            <div key={m.id} className="list-row wrap" style={{ cursor: m.body || m.error ? 'pointer' : undefined }} onClick={() => setOpen(open === m.id ? null : m.id)}>
+            <div key={m.id} className="list-row wrap">
               <span className={`stat-icon tone-${m.kind === 'receipt' ? 'green' : m.kind === 'reminder' ? 'amber' : 'blue'}`} style={{ margin: 0 }}>
                 <Icon name={KIND_ICON[m.kind]} size={18} />
               </span>
@@ -247,7 +248,7 @@ export function MessagesSection({ messages, limit = 8 }: { messages: RenterMessa
                 </div>
                 <div className="sub">
                   {CHANNEL_LABEL[m.channel]}
-                  {m.to_address ? ` · ${m.to_address}` : ''} · {when(m.sent_at ?? m.created_at)}
+                  {m.to_address ? `, ${m.to_address}` : ''}, {when(m.sent_at ?? m.created_at)}
                 </div>
                 {open === m.id && (m.body || m.error) && (
                   <div className="small" style={{ marginTop: 8 }}>
@@ -258,8 +259,13 @@ export function MessagesSection({ messages, limit = 8 }: { messages: RenterMessa
                 )}
               </div>
               <span className={`badge ${STATUS_TONE[m.status]}`}>{STATUS_LABEL[m.status]}</span>
+              {(m.body || m.error) && (
+                <button className="link sm" aria-expanded={open === m.id} onClick={() => setOpen(open === m.id ? null : m.id)}>
+                  {open === m.id ? 'Hide' : 'Read'}
+                </button>
+              )}
               {m.payment_id && (
-                <Link className="link sm" to={`/receipts/${m.payment_id}`} onClick={(e) => e.stopPropagation()}>
+                <Link className="link sm" to={`/receipts/${m.payment_id}`}>
                   Receipt
                 </Link>
               )}
@@ -341,11 +347,11 @@ export function SettlementCard({
       <div className="row wrap" style={{ gap: 10 }}>
         <div className="grow">
           <strong>
-            {s.building_name} · Flat {s.flat_label}
+            {s.building_name}, Flat {s.flat_label}
           </strong>
           <div className="muted small">
             {showDate(s.start_date)} – {s.end_date ? showDate(s.end_date) : 'now'}
-            {s.end_meter_reading != null && ` · final meter ${s.end_meter_reading}`}
+            {s.end_meter_reading != null && `, final meter ${s.end_meter_reading}`}
           </div>
         </div>
         {settled ? (
@@ -374,13 +380,13 @@ export function SettlementCard({
           <div>
             <span>Unpaid bills</span>
             <strong className={`num ${Number(s.bills_balance) > 0 ? 'amount-neg' : ''}`}>{inr(s.bills_balance)}</strong>
-            <em>{s.unpaid_bills ? `${s.unpaid_bills} bill(s)` : 'none'}</em>
+            <em>{s.unpaid_bills ? plural(s.unpaid_bills, 'bill') : 'none'}</em>
           </div>
         )}
         <div>
           <span>Deductions</span>
           <strong className={`num ${Number(s.deductions) > 0 ? 'amount-neg' : ''}`}>{inr(s.deductions)}</strong>
-          <em>{deductions.length ? `${deductions.length} item(s)` : 'damage, cleaning…'}</em>
+          <em>{deductions.length ? plural(deductions.length, 'item') : 'damage, cleaning…'}</em>
         </div>
       </div>
       {deductions.length > 0 && (
@@ -391,7 +397,7 @@ export function SettlementCard({
                 <div className="title">{d.description}</div>
               </div>
               <strong className="num">{inr(d.amount)}</strong>
-              <button className="link icon-btn" title="Remove" onClick={() => removeDeduction(d)}>
+              <button className="link icon-btn" title="Remove" aria-label={`Remove ${d.description}`} onClick={() => removeDeduction(d)}>
                 <Icon name="trash" size={16} />
               </button>
             </div>

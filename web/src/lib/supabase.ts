@@ -123,6 +123,10 @@ export interface SheetRow {
   balance: number | null
   status: 'paid' | 'partly_paid' | 'due' | 'overdue' | null
   due_date: string | null
+  /** Unpaid from the months before this one (added by withEarlierDues; missing when nothing is owed). */
+  earlier_due?: number
+  earlier_months?: string[]
+  earlier_bill_id?: string
 }
 
 export interface ReceiptDetails {

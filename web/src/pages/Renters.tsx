@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { t } from '../lib/prefs'
+import { t, uiDate } from '../lib/prefs'
 import { Link } from 'react-router-dom'
+import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { Avatar, EmptyState, PageHeader, Skeleton } from '../components/ui'
-import { inr, showDate, today } from '../lib/format'
+import { inr, today } from '../lib/format'
 import { supabase, type FlatOverview, type Renter, type Settlement } from '../lib/supabase'
 
 export default function Renters() {
@@ -13,6 +14,7 @@ export default function Renters() {
   const [tab, setTab] = useState<'now' | 'past'>('now')
   const [ended, setEnded] = useState<Settlement[]>([])
   const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     Promise.all([
@@ -23,6 +25,7 @@ export default function Renters() {
       setEnded((e.data as Settlement[]) ?? [])
       setRenters((r.data as Renter[]) ?? [])
       setCurrent((f.data as FlatOverview[]) ?? [])
+      setError(r.error?.message ?? f.error?.message ?? e.error?.message ?? null)
       setLoaded(true)
     })
   }, [])
@@ -49,28 +52,30 @@ export default function Renters() {
       <PageHeader
         title={t('Renters')}
         subtitle={
-          t('{n} living in your flats now', { n: livingNow }) + (comingSoon ? ` · ${t('{n} moving in soon', { n: comingSoon })}` : '')
+          t('{n} living in your flats now', { n: livingNow }) + (comingSoon ? `, ${t('{n} moving in soon', { n: comingSoon })}` : '')
         }
       />
       <div className="filter-bar" style={{ marginTop: 0 }}>
         <div className="search">
           <Icon name="search" size={18} />
-          <input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" aria-label={t('Search name or phone')} placeholder={t('Search name or phone')} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <div className="tabs">
-          <button className={tab === 'now' ? 'tab active' : 'tab'} onClick={() => setTab('now')}>
+        <div className="tabs two">
+          <button aria-pressed={tab === 'now'} className={tab === 'now' ? 'tab active' : 'tab'} onClick={() => setTab('now')}>
             {t('Living now')} ({livingNow}){comingSoon ? ` + ${comingSoon} ${t('moving in')}` : ''}
           </button>
-          <button className={tab === 'past' ? 'tab active' : 'tab'} onClick={() => setTab('past')}>
-            {t('Moved out')} ({movedOut.length}){toSettle ? ` · ${t('{n} to settle', { n: toSettle })}` : ''}
+          <button aria-pressed={tab === 'past'} className={tab === 'past' ? 'tab active' : 'tab'} onClick={() => setTab('past')}>
+            {t('Moved out')} ({movedOut.length}){toSettle ? `, ${t('{n} to settle', { n: toSettle })}` : ''}
           </button>
         </div>
       </div>
-      {!loaded ? (
+      {error ? (
+        <ErrorNote>{error}</ErrorNote>
+      ) : !loaded ? (
         <Skeleton rows={5} />
       ) : list.length === 0 ? (
-        <EmptyState icon="users" title={tab === 'past' && !q ? 'Nobody has moved out yet' : 'No renters found'}>
-          {q ? 'Try a different name or number.' : tab === 'past' ? 'Renters who move out are listed here with their documents and settlement.' : 'To add a renter, open a vacant flat in Buildings and tap Move in.'}
+        <EmptyState icon="users" title={t(q ? 'No renter matches that' : tab === 'past' ? 'Nobody has moved out yet' : 'No renters yet')}>
+          {t(q ? 'Try part of the name, or the last few digits of the number.' : tab === 'past' ? 'Renters who move out are listed here with their documents and settlement.' : ADD_HINT)}
         </EmptyState>
       ) : (
         <div className="card list-card">
@@ -81,6 +86,11 @@ export default function Renters() {
                 <Avatar name={r.full_name} size={44} />
                 <div className="grow">
                   <div className="title ellipsis">{r.full_name}</div>
+                  {f && (
+                    <div className="sub">
+                      {t('Flat')} {f.label}, {f.building_name}
+                    </div>
+                  )}
                   <div className="sub row" style={{ gap: 6 }}>
                     {r.phone && (
                       <>
@@ -92,15 +102,12 @@ export default function Renters() {
                 <div className="end">
                   {f ? (
                     <>
-                      <span className="badge brand plain">
-                        {f.building_name} · {f.label}
-                      </span>
                       {upcoming(r.id) ? (
                         <span className="badge amber">
-                          {t('Moves in')} {showDate(upcoming(r.id))}
+                          {t('Moves in')} {uiDate(upcoming(r.id))}
                         </span>
                       ) : (
-                        <span className="sub num">{inr(f.monthly_rent)}/mo</span>
+                        <span className="sub num">{t('{x} a month', { x: inr(f.monthly_rent) })}</span>
                       )}
                     </>
                   ) : (
@@ -114,11 +121,13 @@ export default function Renters() {
         </div>
       )}
       <p className="muted small" style={{ marginTop: 14 }}>
-        To add a renter, open a vacant flat in Buildings and tap Move in.
+        {t(ADD_HINT)}
       </p>
     </div>
   )
 }
+
+const ADD_HINT = 'To add a renter, open a vacant flat in Buildings and tap Move in.'
 
 function MovedOutBadge({ s }: { s?: Settlement }) {
   if (!s) return <span className="badge">{t('Moved out')}</span>
@@ -126,14 +135,14 @@ function MovedOutBadge({ s }: { s?: Settlement }) {
   return (
     <>
       {Math.abs(net) < 0.5 ? (
-        <span className="badge green">Settled</span>
+        <span className="badge green">{t('Settled')}</span>
       ) : net > 0 ? (
-        <span className="badge red">Owes {inr(net)}</span>
+        <span className="badge red">{t('Owes {x}', { x: inr(net) })}</span>
       ) : (
-        <span className="badge amber">Refund {inr(-net)}</span>
+        <span className="badge amber">{t('Refund {x}', { x: inr(-net) })}</span>
       )}
       <span className="sub">
-        {s.building_name} · {s.flat_label} · left {showDate(s.end_date)}
+        {t('Flat')} {s.flat_label}, {t('left {d}', { d: uiDate(s.end_date) })}
       </span>
     </>
   )
