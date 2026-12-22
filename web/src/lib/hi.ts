@@ -180,6 +180,10 @@ export const HI: Record<string, string> = {
 
   // Home
   '{x} still to come.': '{x} आना बाकी है।',
+  '{x} is also due from earlier months.': 'पिछले महीनों के {x} भी बाकी हैं।',
+  '{x} from earlier months': '{x} पिछले महीनों के',
+  '+ {x} from earlier months': '+ {x} पिछले महीनों के',
+  '{x} due from earlier months': 'पिछले महीनों के {x} बाकी',
   'Flats let': 'किराये पर दिए फ्लैट',
   'No bill yet': 'बिल नहीं बना',
   Vacant: 'खाली',

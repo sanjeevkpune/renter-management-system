@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import ErrorNote from '../components/ErrorNote'
 import Icon from '../components/Icon'
 import { Avatar, EmptyState, MonthSwitcher, PageHeader, Progress, Skeleton, StatCard } from '../components/ui'
 import { toast } from '../components/Toaster'
 import { sendBill, sendReminder } from '../lib/bill'
+import { isLate, owes, totalDue, withEarlierDues } from '../lib/dues'
 import { BILL_STATUS_LABEL, daysInMonth, daysInclusive, inr, monthEnd, num, today } from '../lib/format'
 import { loadSettings, supabase, type Settings, type SheetRow } from '../lib/supabase'
 import { openPhoto, removePhoto, uploadPhoto } from '../lib/photos'
@@ -23,9 +24,9 @@ export default function Bills() {
   const [params, setParams] = useSearchParams()
   const month = params.get('month') ?? today().slice(0, 7)
   const building = params.get('building') ?? ''
-  const [rows, setRows] = useState<SheetRow[]>([])
+  const [sheet, setSheet] = useState<{ month: string; rows: SheetRow[] }>({ month: '', rows: [] })
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(true)
   const [settings, setSettings] = useState<Settings>({})
   const [messages, setMessages] = useState<BillMessage[]>([])
   const [emails, setEmails] = useState<Record<string, string | null>>({})
@@ -34,20 +35,37 @@ export default function Bills() {
   const unpaidOnly = params.get('unpaid') === '1'
   const readingsOnly = params.get('readings') === '1'
 
+  // Never show one month's bills (or what was typed in them) under another month.
+  const rows = useMemo(() => (sheet.month === month ? sheet.rows : []), [sheet, month])
+  const loading = busy || sheet.month !== month
+  const request = useRef(0)
+
   const load = useCallback(async () => {
-    setLoading(true)
+    const mine = ++request.current
+    // A slower answer for a month the user has already left is dropped.
+    const stale = () => mine !== request.current
+    setBusy(true)
     const { data, error } = await supabase.rpc('month_sheet', { p_month: `${month}-01` })
-    const sheet = (data as SheetRow[]) ?? []
+    let sheet = (data as SheetRow[]) ?? []
+    let problem = error?.message ?? null
+    try {
+      sheet = await withEarlierDues(sheet, month)
+    } catch (e) {
+      problem ??= (e as Error).message
+    }
+    if (stale()) return
     // Move-in dates first, so a first-month bill can suggest part-month rent.
     if (sheet.length) {
       const st = await supabase.from('tenancies').select('id, start_date').in('id', sheet.map((r) => r.tenancy_id))
+      if (stale()) return
       setStarts(Object.fromEntries(((st.data ?? []) as { id: string; start_date: string }[]).map((x) => [x.id, x.start_date])))
     }
-    setRows(sheet)
-    setError(error?.message ?? null)
-    const ids = sheet.map((r) => r.bill_id).filter(Boolean) as string[]
+    setSheet({ month, rows: sheet })
+    setError(problem)
+    const ids = sheet.flatMap((r) => [r.bill_id, r.earlier_bill_id]).filter(Boolean) as string[]
     if (ids.length) {
       const ph = await supabase.from('bills').select('id, meter_photo_path').in('id', ids)
+      if (stale()) return
       setPhotos(Object.fromEntries(((ph.data ?? []) as { id: string; meter_photo_path: string | null }[]).map((x) => [x.id, x.meter_photo_path])))
       const m = await supabase
         .from('renter_messages')
@@ -56,14 +74,16 @@ export default function Bills() {
         .in('kind', ['bill', 'reminder'])
         .in('status', ['sent', 'queued', 'sending'])
         .order('created_at', { ascending: false })
+      if (stale()) return
       setMessages(((m.data ?? []) as (BillMessage & { created_at: string })[]).map((x) => ({ ...x, sent_at: x.sent_at ?? x.created_at })))
     } else setMessages([])
     const renterIds = [...new Set(sheet.map((r) => r.renter_id))]
     if (renterIds.length) {
       const e = await supabase.from('renters').select('id, email').in('id', renterIds)
+      if (stale()) return
       setEmails(Object.fromEntries(((e.data ?? []) as { id: string; email: string | null }[]).map((x) => [x.id, x.email])))
     }
-    setLoading(false)
+    setBusy(false)
   }, [month])
 
   useEffect(() => {
@@ -76,13 +96,14 @@ export default function Bills() {
 
   const buildings = useMemo(() => [...new Map(rows.map((r) => [r.building_id, r.building_name])).entries()], [rows])
   const inBuilding = rows.filter((r) => !building || r.building_id === building)
-  const unpaid = inBuilding.filter((r) => r.bill_id && r.status !== 'paid')
-  const overdue = unpaid.filter((r) => r.status === 'overdue')
+  const unpaid = inBuilding.filter(owes)
+  const overdue = unpaid.filter(isLate)
   const needReading = inBuilding.filter((r) => !r.bill_id)
   const shown = readingsOnly ? needReading : unpaidOnly ? unpaid : inBuilding
   const billed = inBuilding.reduce((s, r) => s + Number(r.total_amount ?? 0), 0)
   const collected = inBuilding.reduce((s, r) => s + Number(r.paid_amount ?? 0), 0)
   const missing = inBuilding.filter((r) => !r.bill_id).length
+  const earlier = inBuilding.reduce((s, r) => s + Number(r.earlier_due ?? 0), 0)
   const pending = inBuilding.reduce((s, r) => s + Math.max(Number(r.balance ?? 0), 0), 0)
 
   const set = (k: string, v: string) => {
@@ -100,7 +121,7 @@ export default function Bills() {
       <div className="stats">
         <StatCard icon="receipt" tone="brand" label={t('Billed')} value={inr(Math.round(billed))} />
         <StatCard icon="check" tone="green" label={t('Collected')} value={inr(Math.round(collected))} />
-        <StatCard icon="clock" tone="amber" label={t('Pending')} value={inr(Math.round(pending))} />
+        <StatCard icon="clock" tone="amber" label={t('Pending')} value={inr(Math.round(pending))} hint={earlier >= 0.5 ? t('+ {x} from earlier months', { x: inr(Math.round(earlier)) }) : undefined} />
       </div>
       <div style={{ marginTop: 12 }}>
         <Progress value={billed ? (collected / billed) * 100 : 0} tone="green" />
@@ -167,11 +188,11 @@ export default function Bills() {
         <div className="bills-grid">
           {shown.map((r) => (
             <BillCard
-              key={r.tenancy_id}
+              key={`${r.tenancy_id} ${month}`}
               row={r}
               month={month}
               settings={settings}
-              messages={messages.filter((m) => m.bill_id === r.bill_id)}
+              messages={messages.filter((m) => m.bill_id === (r.bill_id ?? r.earlier_bill_id))}
               photo={r.bill_id ? (photos[r.bill_id] ?? null) : null}
               startDate={starts[r.tenancy_id] ?? null}
               onSaved={load}
@@ -252,6 +273,12 @@ function BillCard({
       return
     }
     setBusy(true)
+    const next = await laterBills(row.tenancy_id, month, num(reading) ?? Number(row.previous_reading))
+    if (next.error) {
+      setBusy(false)
+      return setError(next.error)
+    }
+    if (next.changes.length && !window.confirm(next.say)) return setBusy(false)
     const { data: billId, error } = await supabase.rpc('save_bill', {
       p_tenancy_id: row.tenancy_id,
       p_month: `${month}-01`,
@@ -261,6 +288,12 @@ function BillCard({
       p_other_note: null,
     })
     let photoError: string | null = null
+    if (!error) {
+      for (const c of next.changes) {
+        const up = await supabase.from('bills').update({ previous_reading: c.from }).eq('id', c.id)
+        if (up.error) photoError = `This bill is saved, but the ${uiMonth(c.month)} bill still starts from the old reading. Tap Update bill to try again. ` + up.error.message
+      }
+    }
     if (!error && photoFile && billId) {
       try {
         const path = await uploadPhoto(`meter/${row.tenancy_id}`, photoFile)
@@ -274,6 +307,7 @@ function BillCard({
     }
     setBusy(false)
     setError(error?.message ?? photoError)
+    if (!error && photoError && next.changes.length) return
     if (!error) {
       setEditing(false)
       toast(row.bill_id ? t('Bill updated') : t('Bill created for {x}', { x: row.renter_name }))
@@ -303,6 +337,24 @@ function BillCard({
           <span className="badge brand">{t('New bill')}</span>
         )}
       </div>
+
+      {Number(row.earlier_due ?? 0) > 0 && (
+        <p className="hint amber small" style={{ margin: '10px 0 0' }}>
+          <Icon name="alert" size={16} />
+          <span className="grow">
+            <strong className="num">{t('{x} due from earlier months', { x: inr(row.earlier_due) })}</strong> ({(row.earlier_months ?? []).map((m) => uiMonth(m)).join(', ')}).{' '}
+            <Link to={`/payments/new?tenancy=${row.tenancy_id}&bill=${row.earlier_bill_id}`}>{t('Record payment')}</Link>
+            {(!row.bill_id || row.status === 'paid') && (
+              <>
+                {' · '}
+                <button className="link xs" onClick={() => send(() => sendReminder(row, settings))}>
+                  {t('Remind')}
+                </button>
+              </>
+            )}
+          </span>
+        </p>
+      )}
 
       {editing ? (
         <div className="bill-form">
@@ -450,6 +502,40 @@ function BillCard({
 }
 
 /**
+ * Bills after this month that were worked out from this month's reading. When
+ * the reading is corrected they must start from the new one, or the same units
+ * are charged twice (or missed).
+ */
+async function laterBills(tenancyId: string, month: string, from: number) {
+  const { data, error } = await supabase
+    .from('bills')
+    .select('id, billing_month, previous_reading, current_reading, rate_per_unit')
+    .eq('tenancy_id', tenancyId)
+    .gt('billing_month', `${month}-01`)
+    .order('billing_month')
+  const changes: { id: string; month: string; from: number }[] = []
+  const lines: string[] = []
+  if (error) return { changes, say: '', error: error.message }
+  for (const b of data as { id: string; billing_month: string; previous_reading: number; current_reading: number | null; rate_per_unit: number | null }[]) {
+    if (b.current_reading != null && Number(b.current_reading) < from) {
+      return { changes: [], say: '', error: `This reading is higher than the ${uiMonth(b.billing_month)} reading (${b.current_reading}). Check the number, or correct that bill first.` }
+    }
+    if (Number(b.previous_reading) !== from) {
+      changes.push({ id: b.id, month: b.billing_month, from })
+      if (b.current_reading != null) {
+        const rate = Number(b.rate_per_unit ?? 0)
+        const cost = (start: number) => inr(Math.round((Number(b.current_reading) - start) * rate * 100) / 100)
+        lines.push(`${uiMonth(b.billing_month)} electricity changes from ${cost(Number(b.previous_reading))} to ${cost(from)}.`)
+      }
+    }
+    // The bill after the next reading does not depend on this one.
+    if (b.current_reading != null) break
+  }
+  const say = `The next bill starts from this reading, so it will be corrected too. ${lines.join(' ')}\n\nSave both? If you already sent that bill, send it again.`
+  return { changes, say, error: null }
+}
+
+/**
  * Step through every unpaid renter and open WhatsApp with their reminder
  * (amount, UPI link) ready; the admin only taps Send in WhatsApp each time.
  */
@@ -473,7 +559,7 @@ function ReminderRun({
   // renter who still hasn't paid comes up again a week later.
   const weekAgo = Date.now() - 7 * 864e5
   const reminded = (r: SheetRow) =>
-    messages.some((m) => m.bill_id === r.bill_id && m.kind === 'reminder' && new Date(m.sent_at).getTime() >= weekAgo)
+    messages.some((m) => m.bill_id === (r.bill_id ?? r.earlier_bill_id) && m.kind === 'reminder' && new Date(m.sent_at).getTime() >= weekAgo)
   const list = unpaid.filter((r) => r.renter_whatsapp && !(emailOn && emails[r.renter_id]?.trim()))
   const noPhone = unpaid.filter((r) => !r.renter_whatsapp).length
   const left = list.filter((r) => !reminded(r)).length
@@ -532,7 +618,7 @@ function ReminderRun({
           {t('{a} of {b}', { a: step! + 1, b: list.length })}: {current.renter_name}
         </strong>
         <div className="muted small">
-          {t('Flat')} {current.flat_label}, {current.building_name}. {t('Pending')}: {inr(current.balance ?? current.total_amount)}
+          {t('Flat')} {current.flat_label}, {current.building_name}. {t('Pending')}: {inr(totalDue(current))}
           {reminded(current) ? `. ${t('Reminded in the last 7 days')}` : ''}
         </div>
       </div>

@@ -5,6 +5,7 @@ import Facade, { FacadeKey, type FlatWindow } from '../components/Facade'
 import Icon from '../components/Icon'
 import { Avatar, EmptyState, Progress, Section, Skeleton, Sparkline, StatCard } from '../components/ui'
 import { useAuth } from '../lib/auth'
+import { billToPay, isLate, owes, totalDue, withEarlierDues } from '../lib/dues'
 import { BILL_STATUS_LABEL, inr, inrShort, today } from '../lib/format'
 import { supabase, type FlatOverview, type SheetRow } from '../lib/supabase'
 import { t, tn, uiLocale, uiMonth, usePrefs } from '../lib/prefs'
@@ -25,10 +26,17 @@ function Dashboard() {
   const [trend, setTrend] = useState<{ entry_date: string; amount: number }[]>([])
 
   useEffect(() => {
-    Promise.all([supabase.rpc('month_sheet', { p_month: `${month}-01` }), supabase.from('flat_overview').select('*')]).then(([s, f]) => {
-      setRows((s.data as SheetRow[]) ?? [])
+    Promise.all([supabase.rpc('month_sheet', { p_month: `${month}-01` }), supabase.from('flat_overview').select('*')]).then(async ([s, f]) => {
+      let sheet = (s.data as SheetRow[]) ?? []
+      let problem = s.error?.message ?? f.error?.message ?? null
+      try {
+        sheet = await withEarlierDues(sheet, month)
+      } catch (e) {
+        problem ??= (e as Error).message
+      }
+      setRows(sheet)
       setFlats((f.data as FlatOverview[]) ?? [])
-      setError(s.error?.message ?? f.error?.message ?? null)
+      setError(problem)
     })
   }, [month])
 
@@ -62,8 +70,9 @@ function Dashboard() {
   const collected = sheet.reduce((s, r) => s + Number(r.paid_amount ?? 0), 0)
   // What is still owed this month (an overpayment carried from last month lowers it).
   const pending = sheet.reduce((s, r) => s + Math.max(Number(r.balance ?? 0), 0), 0)
-  const unpaid = sheet.filter((r) => r.bill_id && r.status !== 'paid').sort((a, b) => (a.status === 'overdue' ? -1 : b.status === 'overdue' ? 1 : 0))
-  const overdue = unpaid.filter((r) => r.status === 'overdue')
+  const unpaid = sheet.filter(owes).sort((a, b) => Number(isLate(b)) - Number(isLate(a)))
+  const overdue = unpaid.filter(isLate)
+  const earlier = sheet.reduce((s, r) => s + Number(r.earlier_due ?? 0), 0)
   const missing = sheet.filter((r) => !r.bill_id)
   const lettable = flats.filter((f) => f.status === 'let' || f.status === 'vacant')
   const let_ = flats.filter((f) => f.status === 'let').length
@@ -100,6 +109,7 @@ function Dashboard() {
                 . <strong className="num">{t('{x} still to come.', { x: inr(Math.round(pending)) })}</strong>
               </>
             )}
+            {earlier >= 0.5 && <> {t('{x} is also due from earlier months.', { x: inr(Math.round(earlier)) })}</>}
           </p>
           <div style={{ marginTop: 16 }}>
             <Link to="/bills" className="button on-night">
@@ -128,7 +138,7 @@ function Dashboard() {
           value={let_ - movingIn}
           hint={movingIn ? t('living now, {n} moving in soon', { n: movingIn }) : t('living with you now')}
         />
-        <StatCard icon="alert" tone={overdue.length ? 'red' : 'green'} label={t('Overdue')} value={overdue.length} hint={overdue.length ? inr(Math.round(overdue.reduce((s, r) => s + Number(r.balance ?? 0), 0))) : t('all on time')} />
+        <StatCard icon="alert" tone={overdue.length ? 'red' : 'green'} label={t('Overdue')} value={overdue.length} hint={overdue.length ? inr(Math.round(overdue.reduce((s, r) => s + (r.status === 'overdue' ? totalDue(r) : Number(r.earlier_due ?? 0)), 0))) : t('all on time')} />
         <StatCard icon="doorIn" tone="amber" label={t('Vacant flats')} value={vacant.length} hint={t(vacant.length ? 'ready to let' : 'fully let')} />
       </div>
 
@@ -196,17 +206,18 @@ function Dashboard() {
           ) : (
             <div className="card list-card">
               {unpaid.slice(0, 6).map((r) => (
-                <Link key={r.tenancy_id} className="list-row" to={`/payments/new?tenancy=${r.tenancy_id}&bill=${r.bill_id}`}>
+                <Link key={r.tenancy_id} className="list-row" to={`/payments/new?tenancy=${r.tenancy_id}&bill=${billToPay(r)}`}>
                   <Avatar name={r.renter_name} />
                   <div className="grow">
                     <div className="title ellipsis">{r.renter_name}</div>
                     <div className="sub">
                       {t('Flat')} {r.flat_label}, {r.building_name}
+                      {r.earlier_due ? <div>{t('{x} from earlier months', { x: inr(r.earlier_due) })}</div> : null}
                     </div>
                   </div>
                   <div className="end">
-                    <strong className="num">{inr(r.balance)}</strong>
-                    {r.status && <span className={`badge status-${r.status}`}>{t(BILL_STATUS_LABEL[r.status])}</span>}
+                    <strong className="num">{inr(totalDue(r))}</strong>
+                    <Status row={r} />
                   </div>
                 </Link>
               ))}
@@ -280,11 +291,25 @@ function Dashboard() {
   )
 }
 
+/** Overdue when an earlier month is unpaid, whatever this month's own bill says. */
+function Status({ row }: { row: SheetRow }) {
+  const status = isLate(row) ? 'overdue' : row.status
+  return status && <span className={`badge status-${status}`}>{t(BILL_STATUS_LABEL[status])}</span>
+}
+
 /** The state of one flat's window this month, and where tapping it goes. */
 function windowOf(f: FlatOverview, sheet: SheetRow[]): FlatWindow {
   const r = sheet.find((x) => x.flat_id === f.id)
   const base = { id: f.id, label: f.label }
   const say = (what: string, who?: string | null) => [`${t('Flat')} ${f.label}`, who, what].filter(Boolean).join(', ')
+  if (r && isLate(r)) {
+    return {
+      ...base,
+      state: 'overdue',
+      title: say(`${t(BILL_STATUS_LABEL.overdue)} ${inr(totalDue(r))}`, r.renter_name),
+      to: `/payments/new?tenancy=${r.tenancy_id}&bill=${billToPay(r)}`,
+    }
+  }
   if (r?.bill_id && r.status) {
     const state = r.status === 'partly_paid' ? 'part' : r.status
     const owes = state === 'paid' ? '' : ` ${inr(r.balance)}`
